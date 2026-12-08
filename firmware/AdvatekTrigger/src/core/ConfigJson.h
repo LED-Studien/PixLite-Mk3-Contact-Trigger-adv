@@ -449,6 +449,7 @@ inline bool applyConfigJson(
       config.hardware.profileVersion,
       sizeof(config.hardware.profileVersion),
       board.profileVersion);
+  applyBoardNetworkConstraints(config.network, board);
   const ValidationResult validation = validateConfig(config, board);
   if (!validation.valid) {
     copyText(error, errorCapacity, validation.message);

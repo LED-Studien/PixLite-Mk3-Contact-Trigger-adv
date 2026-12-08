@@ -87,6 +87,39 @@
       "statusLedPin": 38,
       "statusLedColorOrder": "RGB",
       "inputHardware": "isolated-digital-input"
+    },
+    {
+      "id": "esp32-s3-devkitc-1-wifi",
+      "name": "ESP32-S3-DevKitC-1 N16R8 (Wi-Fi)",
+      "profileVersion": "1.0.0",
+      "artifact": "AdvatekTrigger-ESP32-S3-DevKitC-1-WiFi.ino",
+      "buildMacro": "ADVATEK_BOARD_ESP32_S3_DEVKITC_1_WIFI",
+      "fqbn": "esp32:esp32:esp32s3",
+      "arduinoCore": ">=3.3.10 <4",
+      "buildProperties": {
+        "FlashSize": "16M",
+        "PartitionScheme": "huge_app",
+        "PSRAM": "opi",
+        "USBMode": "hwcdc",
+        "CDCOnBoot": "cdc"
+      },
+      "ethernet": {
+        "type": "none"
+      },
+      "allowedInputPins": [4, 5, 6, 7, 15, 16, 17, 18],
+      "reservedPins": {
+        "boot": [0],
+        "strapping": [3, 45, 46],
+        "usb": [19, 20],
+        "spiFlash": [26, 27, 28, 29, 30, 31, 32],
+        "octalPsram": [33, 34, 35, 36, 37],
+        "rgb": [38, 48],
+        "uart": [43, 44]
+      },
+      "recoveryButtonPin": 0,
+      "statusLedPin": 48,
+      "statusLedColorOrder": "GRB",
+      "inputHardware": "direct-gpio"
     }
   ]
 }

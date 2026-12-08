@@ -20,6 +20,7 @@ const modules = [
   'src/core/PixLiteStatusPolicy.h',
   'src/boards/BoardProfile.h',
   'src/boards/W5500SpiBoard.h',
+  'src/boards/Esp32S3DevKitC1Wifi.h',
   'src/boards/WaveshareEsp32S3Eth.h',
   'src/boards/WaveshareEsp32S3Eth8Di8Ro.h',
   'src/boards/ActiveBoard.h',

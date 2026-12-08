@@ -33,6 +33,16 @@
       "wifiStatus": "dhcp-and-static-tested-with-supplied-antenna",
       "bootRecoveryStatus": "wifi-ap-and-direct-ethernet-tested",
       "inputStatus": "all-eight-isolated-inputs-tested"
+    },
+    {
+      "id": "esp32-s3-devkitc-1-wifi",
+      "profileVersion": "1.0.0",
+      "arduinoEsp32": "3.3.10",
+      "status": "experimental",
+      "ethernetStatus": "not-available",
+      "wifiStatus": "untested",
+      "bootRecoveryStatus": "wifi-ap-untested",
+      "inputStatus": "untested"
     }
   ]
 }

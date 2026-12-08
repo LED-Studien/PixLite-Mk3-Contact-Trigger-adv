@@ -55,12 +55,16 @@ inline void setDefaultConfig(AppConfig &config, const BoardProfile &board, const
       config.hardware.profileVersion,
       sizeof(config.hardware.profileVersion),
       board.profileVersion);
-  config.network.uplink = UplinkMode::Ethernet;
+  const bool hasEthernet = board.ethernetKind != EthernetKind::None;
+  config.network.uplink = hasEthernet ? UplinkMode::Ethernet : UplinkMode::WifiStation;
   config.network.ethernet = defaultIPv4();
   config.network.wifi = defaultIPv4();
-  // Commission over Ethernet. Wi-Fi is an explicit operational uplink, while
-  // the device AP is reserved for time-limited BOOT recovery.
-  config.network.accessPointMode = AccessPointMode::Disabled;
+  // Ethernet boards commission over Ethernet; Wi-Fi is an explicit operational
+  // uplink and the device AP is reserved for time-limited BOOT recovery.
+  // Wi-Fi-only boards commission through the setup AP, which opens while no
+  // operational Wi-Fi network (SSID) has been configured.
+  config.network.accessPointMode =
+      hasEthernet ? AccessPointMode::Disabled : AccessPointMode::AutoOff;
   copyText(config.network.hostname, sizeof(config.network.hostname), hostname);
   config.pixliteCount = 0;
   config.primaryPixliteIndex = 0;

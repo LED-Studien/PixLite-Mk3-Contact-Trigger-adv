@@ -64,7 +64,9 @@ class App : public WebApiDelegate {
     char apName[40];
     snprintf(apName, sizeof(apName), "Advatek-Trigger-%s", suffix);
 
-    store_.begin();
+    if (!store_.begin()) {
+      log_.add(LogLevel::Error, "Configuration storage (NVS) could not be opened; settings will not persist");
+    }
     const bool loaded = store_.load(config_, board_, hostname);
     // Preserve a clear release-to-ready sequence across the one-time direct
     // recovery restart: white means "recovery is starting"; cyan means the

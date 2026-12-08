@@ -44,9 +44,11 @@ class NetworkManager {
     bootDirectEthernetRecovery_ =
         directEthernetRecoveryBootRequested();
     directEthernetRecoveryBootMarker = 0;
+    const bool hasEthernet = board_.ethernetKind != EthernetKind::None;
+    if (!hasEthernet) bootDirectEthernetRecovery_ = false;
     if (bootDirectEthernetRecovery_) {
       beginEthernetRecoveryBoot();
-    } else if (config_.network.uplink == UplinkMode::Ethernet) {
+    } else if (hasEthernet && config_.network.uplink == UplinkMode::Ethernet) {
       // Keep an unassociated station interface initialised while Ethernet is
       // operational. On the ESP32-S3/Arduino-ESP32 3.3.10 combination tested
       // here, starting the Wi-Fi driver for the first time after W5500 and the
@@ -70,7 +72,25 @@ class NetworkManager {
       // WL_DISCONNECTED without producing an association attempt.
       WiFi.persistent(false);
       WiFi.mode(WIFI_MODE_STA);
-      beginWifiStation();
+      if (config_.network.wifiSsid[0]) {
+        beginWifiStation();
+      } else if (!hasEthernet) {
+        // Wi-Fi-only boards have no other commissioning path. Keep the setup
+        // AP open until an operational network is saved (which restarts).
+        log_.add(
+            LogLevel::Warning,
+            "No operational Wi-Fi configured; opening setup access point");
+        if (beginAccessPoint(0)) {
+          log_.addf(
+              LogLevel::Warning,
+              "Join Wi-Fi %s and open http://192.168.4.1/ to configure",
+              apName_);
+        }
+      } else {
+        log_.add(
+            LogLevel::Error,
+            "Wi-Fi uplink selected without SSID; use BOOT recovery to configure");
+      }
     }
   }
 
@@ -134,6 +154,19 @@ class NetworkManager {
           dueAt(millis(), ethernetRecoveryStopAt_)) {
         stopEthernetRecovery();
       }
+    }
+    // Wi-Fi-only boards have no wired path to correct bad Wi-Fi settings.
+    // If the station never connects after boot, open the setup AP once for
+    // 15 minutes so the installer can fix the network without BOOT recovery.
+    if (board_.ethernetKind == EthernetKind::None &&
+        !wifiFallbackApOpened_ && !wasOnline_ && !apRunning_ &&
+        config_.network.wifiSsid[0] &&
+        millis() > WIFI_FALLBACK_AP_DELAY_MS) {
+      wifiFallbackApOpened_ = true;
+      log_.add(
+          LogLevel::Warning,
+          "Wi-Fi not connected after 60 s; opening setup access point for 15 minutes");
+      beginAccessPoint(900000UL);
     }
     if (recoveryRestartAt_ && dueAt(millis(), recoveryRestartAt_)) {
       recoveryRestartAt_ = 0;
@@ -224,7 +257,8 @@ class NetworkManager {
 
   bool openRecoveryNetwork() {
     config_.network.accessPointPassword[0] = '\0';
-    if (usesEthernetRecovery(config_.network)) {
+    if (board_.ethernetKind != EthernetKind::None &&
+        usesEthernetRecovery(config_.network)) {
       log_.add(
           LogLevel::Warning,
           "Direct Ethernet recovery requested; restarting into isolated recovery mode");
@@ -309,6 +343,12 @@ class NetworkManager {
           },
           ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     }
+    log_.addf(
+        LogLevel::Info,
+        "Connecting to Wi-Fi \"%s\" (%s addressing, password %s)",
+        config_.network.wifiSsid,
+        config_.network.wifi.mode == IpMode::Static ? "static" : "DHCP",
+        config_.network.wifiPassword[0] ? "set" : "empty");
     applyStatic(WiFi.STA, config_.network.wifi);
     WiFi.STA.setHostname(config_.network.hostname);
     WiFi.begin(config_.network.wifiSsid, config_.network.wifiPassword);
@@ -334,7 +374,10 @@ class NetworkManager {
       case WIFI_REASON_BEACON_TIMEOUT:
         return "access point signal lost";
       case WIFI_REASON_NO_AP_FOUND:
-        return "configured network not found";
+        return "configured network not found (ESP32-S3 supports 2.4 GHz only)";
+      case WIFI_REASON_STA_LEAVING:
+        // Observed every ~2.4 s (one full scan) when the SSID is not visible.
+        return "connection attempt ended; check SSID spelling (case-sensitive) and 2.4 GHz availability";
       case WIFI_REASON_AUTH_FAIL:
         return "authentication failed";
       case WIFI_REASON_ASSOC_FAIL:
@@ -353,6 +396,13 @@ class NetworkManager {
   }
 
   bool beginAccessPoint(uint32_t lifetimeMs) {
+    if (apRunning_) {
+      // BOOT recovery while the setup AP is already open only (re)arms the
+      // lifetime; recreating the interface would drop connected clients.
+      // An unlimited setup AP stays unlimited.
+      if (apStopAt_) apStopAt_ = lifetimeMs ? millis() + lifetimeMs : 0;
+      return true;
+    }
     const wifi_mode_t mode =
         config_.network.uplink == UplinkMode::WifiStation
             ? WIFI_MODE_APSTA
@@ -596,6 +646,8 @@ class NetworkManager {
   err_t ethernetRecoveryDhcpLastError_ = ERR_OK;
   dhcps_t *ethernetDhcpServer_ = nullptr;
   char apName_[40]{};
+  static constexpr uint32_t WIFI_FALLBACK_AP_DELAY_MS = 60000UL;
+  bool wifiFallbackApOpened_ = false;
   bool ethernetInitialized_ = false;
   uint8_t ethernetInitAttempts_ = 0;
   char ethernetFailureReason_[96]{};

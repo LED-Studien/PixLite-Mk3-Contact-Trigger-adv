@@ -37,7 +37,14 @@ class ConfigStore {
     }
     const bool selectA = validA && (!validB || a->sequence >= b->sequence);
     config = selectA ? *a : *b;
-    const bool migrated = selectA ? migratedA : migratedB;
+    bool migrated = selectA ? migratedA : migratedB;
+    const UplinkMode storedUplink = config.network.uplink;
+    const AccessPointMode storedRecovery = config.network.accessPointMode;
+    applyBoardNetworkConstraints(config.network, board);
+    if (config.network.uplink != storedUplink ||
+        config.network.accessPointMode != storedRecovery) {
+      migrated = true;
+    }
     free(a);
     free(b);
     if (migrated) save(config);

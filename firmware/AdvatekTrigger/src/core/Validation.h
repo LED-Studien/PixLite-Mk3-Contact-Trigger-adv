@@ -46,12 +46,33 @@ inline bool validOperationalWifi(const NetworkConfig &network) {
   return network.uplink != UplinkMode::WifiStation || network.wifiSsid[0];
 }
 
+inline bool boardHasEthernet(const BoardProfile &board) {
+  return board.ethernetKind != EthernetKind::None;
+}
+
+// Boards without Ethernet hardware can only use Wi-Fi Station as uplink and
+// the Wi-Fi access point for BOOT recovery. Coerce imported or migrated
+// configurations from Ethernet boards instead of leaving the unit unreachable.
+inline void applyBoardNetworkConstraints(NetworkConfig &network, const BoardProfile &board) {
+  if (boardHasEthernet(board)) return;
+  network.uplink = UplinkMode::WifiStation;
+  if (usesEthernetRecovery(network)) network.accessPointMode = AccessPointMode::AutoOff;
+}
+
 inline ValidationResult validateConfig(const AppConfig &config, const BoardProfile &board) {
   ValidationResult result{true, ""};
   if (strcmp(config.hardware.boardId, board.id) != 0) {
     validationMessage(
         result,
         "Configuration belongs to another board; remap hardware before applying.");
+    return result;
+  }
+  if (!boardHasEthernet(board) &&
+      (config.network.uplink != UplinkMode::WifiStation ||
+       usesEthernetRecovery(config.network))) {
+    validationMessage(
+        result,
+        "This board has no Ethernet; use Wi-Fi as connection and BOOT recovery.");
     return result;
   }
   if (!validMdnsHostname(config.network.hostname)) {

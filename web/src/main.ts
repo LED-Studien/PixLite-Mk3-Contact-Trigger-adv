@@ -123,7 +123,9 @@ function renderStatus() {
     ['Local address', address, state.hostname ? `http://${state.hostname}.local/` : ''],
     ['PixLite Mk3 controllers', `${online} online · ${(config.pixlites || []).length} added`, ''],
     ['Inputs', `${enabled} configured${state.pinRemappingRequired ? ' · remap required' : ''}`, ''],
-    ['Ethernet', state.ethernet?.linkUp ? `${state.ethernet.linkSpeedMbps} Mbps ${state.ethernet.fullDuplex ? 'full duplex' : 'half duplex'}` : state.ethernet?.failureReason || 'Link down', ''],
+    boardHasEthernet()
+      ? ['Ethernet', state.ethernet?.linkUp ? `${state.ethernet.linkSpeedMbps} Mbps ${state.ethernet.fullDuplex ? 'full duplex' : 'half duplex'}` : state.ethernet?.failureReason || 'Link down', '']
+      : ['Wi-Fi', state.wifi?.status === 'connected' ? `Connected · ${state.wifi.rssiDbm} dBm` : state.apRunning && !config?.network?.wifiSsid ? 'Setup access point active' : state.wifi?.disconnectReason || state.wifi?.status || 'Disconnected', ''],
     ['Memory', state.degradedMode ? 'Degraded recovery mode' : `${Math.round((state.memory?.internalFree || 0) / 1024)} KB internal free`, ''],
     ['Firmware', state.firmwareVersion || 'Unavailable', ''],
     ['Uptime', `${Math.floor((state.memory?.uptimeMs || 0) / 60000)} minutes`, ''],
@@ -490,18 +492,37 @@ async function saveInputsNow() {
   }
 }
 
+// Wi-Fi-only boards (no Ethernet hardware) report boardCapabilities.ethernet
+// = false; older firmware omits the flag and always has Ethernet.
+function boardHasEthernet() {
+  return config?.boardCapabilities?.ethernet !== false;
+}
+
+function applyNetworkCapabilities() {
+  const hasEthernet = boardHasEthernet();
+  for (const id of ['uplink', 'recovery-connection']) {
+    const option = $<HTMLSelectElement>(id).querySelector<HTMLOptionElement>('option[value="ethernet"]');
+    if (option) { option.hidden = !hasEthernet; option.disabled = !hasEthernet; }
+  }
+  if (!hasEthernet) $<HTMLDetailsElement>('network-advanced').open = true;
+  $('network-notice').innerHTML = hasEthernet
+    ? '<b>Wi-Fi has no wired fallback.</b> BOOT: 5–14s recovery, 15–19s reset, 20s cancel. Wi-Fi recovery opens setup; direct Ethernet needs separate power and no LAN.'
+    : '<b>This board connects by Wi-Fi only.</b> Until a network is saved it opens its setup access point. BOOT: 5–14s opens the recovery access point for 15 minutes, 15–19s reset, 20s cancel.';
+}
+
 function renderConfig() {
   pins = config.boardCapabilities?.allowedInputPins ?? pins;
+  applyNetworkCapabilities();
   isolatedInputs = config.boardCapabilities?.inputHardware === 'isolated';
   $('status-led-enabled').toggleAttribute('checked', config.statusLed?.enabled);
   $<HTMLInputElement>('status-led-enabled').checked = config.statusLed?.enabled;
   setValue('status-led-brightness', config.statusLed?.brightnessPercent ?? 100);
   updateLed();
-  setValue('uplink', config.network.uplink);
+  setValue('uplink', boardHasEthernet() ? config.network.uplink : 'wifi');
   setValue('hostname', config.network.hostname);
   setValue('wifi-ssid', config.network.wifiSsid);
   setValue('wifi-password', '');
-  setValue('recovery-connection', config.network.recoveryConnection || 'wifi');
+  setValue('recovery-connection', boardHasEthernet() ? config.network.recoveryConnection || 'wifi' : 'wifi');
   renderIpFields();
   updateNetworkValidation();
   updateHostname();

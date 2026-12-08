@@ -220,7 +220,9 @@ class WebApi {
       else chunk += String(config_.hardware.inputGpios[i]);
     }
     chunk += "]},\"boardCapabilities\":{\"displayName\":\"" +
-             jsonEscape(board_.displayName) + "\",\"inputHardware\":\"";
+             jsonEscape(board_.displayName) + "\",\"ethernet\":" +
+             String(board_.ethernetKind != EthernetKind::None ? "true" : "false") +
+             ",\"inputHardware\":\"";
     chunk += board_.inputHardwareKind == InputHardwareKind::IsolatedDigitalInput
                  ? "isolated"
                  : "direct";
@@ -617,7 +619,16 @@ class WebApi {
       }
     }
     config_ = candidate;
-    store_.save(config_);
+    if (!store_.save(config_)) {
+      log_.add(LogLevel::Error, "Configuration could not be written to flash (NVS)");
+      sendError(500, "Configuration could not be saved to flash");
+      return;
+    }
+    log_.addf(
+        LogLevel::Info,
+        "Configuration saved (sequence %lu, Wi-Fi \"%s\")",
+        static_cast<unsigned long>(config_.sequence),
+        config_.network.wifiSsid);
     delegate_.configurationChanged();
     sendJson(200, "{\"ok\":true,\"remapRequired\":false}");
     if (restart) {

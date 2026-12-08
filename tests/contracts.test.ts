@@ -337,7 +337,14 @@ describe('repository contracts', () => {
     expect(webApi).toContain(
       'PixLite operations unavailable during direct Ethernet recovery',
     );
-    expect(defaults).toContain('accessPointMode = AccessPointMode::Disabled');
+    // Ethernet boards keep the AP disabled by default; Wi-Fi-only boards
+    // commission through the setup AP and therefore default to Wi-Fi recovery.
+    expect(defaults).toContain(
+      'hasEthernet ? AccessPointMode::Disabled : AccessPointMode::AutoOff',
+    );
+    expect(defaults).toContain(
+      'hasEthernet ? UplinkMode::Ethernet : UplinkMode::WifiStation',
+    );
     expect(network).not.toContain('config_.sequence <= 1');
     expect(network).not.toContain('ethernetFailed');
     expect(network).toContain('openRecoveryNetwork()');
