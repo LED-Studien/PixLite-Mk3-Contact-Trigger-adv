@@ -219,6 +219,8 @@ class NetworkManager {
   bool accessPointRunning() const { return apRunning_; }
   bool ethernetRecoveryRunning() const { return ethernetRecoveryRunning_; }
   const char *accessPointName() const { return apName_; }
+  IPAddress accessPointIP() const { return apRunning_ ? WiFi.AP.localIP() : IPAddress(); }
+  bool wifiConnected() const { return WiFi.STA.status() == WL_CONNECTED; }
   bool ethernetInitialized() const { return ethernetInitialized_; }
   uint8_t ethernetInitAttempts() const { return ethernetInitAttempts_; }
   const char *ethernetFailureReason() const { return ethernetFailureReason_; }

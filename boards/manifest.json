@@ -120,6 +120,60 @@
       "statusLedPin": 48,
       "statusLedColorOrder": "GRB",
       "inputHardware": "direct-gpio"
+    },
+    {
+      "id": "waveshare-esp32-s3-touch-lcd-3.5",
+      "name": "Waveshare ESP32-S3-Touch-LCD-3.5 (Wi-Fi)",
+      "profileVersion": "0.1.0",
+      "artifact": "AdvatekTrigger-Waveshare-ESP32-S3-Touch-LCD-3.5.ino",
+      "libraries": ["LovyanGFX@1.3.0"],
+      "buildMacro": "ADVATEK_BOARD_WAVESHARE_ESP32_S3_TOUCH_LCD_35",
+      "fqbn": "esp32:esp32:esp32s3",
+      "arduinoCore": ">=3.3.10 <4",
+      "buildProperties": {
+        "FlashSize": "16M",
+        "PartitionScheme": "huge_app",
+        "PSRAM": "opi",
+        "USBMode": "hwcdc",
+        "CDCOnBoot": "cdc"
+      },
+      "ethernet": {
+        "type": "none"
+      },
+      "display": {
+        "controller": "ST7796",
+        "bus": "SPI",
+        "width": 320,
+        "height": 480,
+        "mosi": 1,
+        "miso": 2,
+        "sclk": 5,
+        "dc": 3,
+        "cs": null,
+        "backlight": 6,
+        "resetExpander": "TCA9554 0x20 pin 1",
+        "touch": "FT6336 on I2C"
+      },
+      "i2c": {
+        "sda": 8,
+        "scl": 7
+      },
+      "allowedInputPins": [43, 44],
+      "reservedPins": {
+        "boot": [0],
+        "lcd": [1, 2, 3, 5, 6],
+        "i2c": [7, 8],
+        "tfCard": [9, 10, 11],
+        "audioI2s": [12, 13, 15, 16],
+        "unverified": [4, 14],
+        "camera": [17, 18, 21, 38, 39, 40, 41, 42, 45, 46, 47, 48],
+        "usb": [19, 20],
+        "spiFlash": [26, 27, 28, 29, 30, 31, 32],
+        "octalPsram": [33, 34, 35, 36, 37]
+      },
+      "recoveryButtonPin": 0,
+      "statusLedPin": null,
+      "inputHardware": "direct-gpio"
     }
   ]
 }

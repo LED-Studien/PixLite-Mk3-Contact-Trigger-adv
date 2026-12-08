@@ -23,6 +23,7 @@ const modules = [
   'src/boards/Esp32S3DevKitC1Wifi.h',
   'src/boards/WaveshareEsp32S3Eth.h',
   'src/boards/WaveshareEsp32S3Eth8Di8Ro.h',
+  'src/boards/WaveshareEsp32S3TouchLcd35.h',
   'src/boards/ActiveBoard.h',
   'src/core/Defaults.h',
   'src/core/ConfigMigration.h',
@@ -44,6 +45,9 @@ const modules = [
   'src/platform/NetworkManager.h',
   'src/platform/AdarDiscovery.h',
   'src/platform/PixLiteClient.h',
+  'src/platform/St7796Display.h',
+  'src/platform/Ft6336Touch.h',
+  'src/platform/DisplayUi.h',
   'src/platform/WebApi.h',
   'src/platform/App.h',
   'AdvatekTrigger.ino',
@@ -69,6 +73,8 @@ for (const path of modules) {
   moduleText.push(`// =============================================================================\n// Module: ${path}\n// =============================================================================\n${clean(await readFile(resolve(sketchRoot, path), 'utf8'), path)}`);
 }
 
+const partitions = await readFile(resolve(sketchRoot, 'partitions.csv'), 'utf8');
+
 for (const board of manifest.boards) {
   const banner = `/*
   Advatek PixLite Mk3 Contact Trigger
@@ -90,13 +96,17 @@ for (const board of manifest.boards) {
   const artifactName = board.artifact.replace(/\.ino$/, '');
   const rawOutputPath = resolve(root, 'generated', board.artifact);
   const folderOutputPath = resolve(root, 'generated', artifactName, board.artifact);
+  // Arduino-ESP32 uses a partitions.csv next to the sketch automatically.
+  const partitionsOutputPath = resolve(root, 'generated', artifactName, 'partitions.csv');
 
   if (checkOnly) {
     let rawCurrent = '';
     let folderCurrent = '';
+    let partitionsCurrent = '';
     try { rawCurrent = await readFile(rawOutputPath, 'utf8'); } catch {}
     try { folderCurrent = await readFile(folderOutputPath, 'utf8'); } catch {}
-    if (rawCurrent !== output || folderCurrent !== output) {
+    try { partitionsCurrent = await readFile(partitionsOutputPath, 'utf8'); } catch {}
+    if (rawCurrent !== output || folderCurrent !== output || partitionsCurrent !== partitions) {
       console.error(`${board.artifact} is out of date. Run pnpm build:sketch.`);
       process.exitCode = 1;
     } else {
@@ -106,6 +116,7 @@ for (const board of manifest.boards) {
     await mkdir(resolve(root, 'generated', artifactName), { recursive: true });
     await writeFile(rawOutputPath, output);
     await writeFile(folderOutputPath, output);
+    await writeFile(partitionsOutputPath, partitions);
     console.log(
       `Generated raw and Arduino-folder ${board.artifact} (${Buffer.byteLength(output)} bytes).`,
     );

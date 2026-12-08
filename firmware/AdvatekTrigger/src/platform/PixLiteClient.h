@@ -451,10 +451,14 @@ class PixLiteClient {
     if (!document.parse()) return;
     PixLiteStatus &current = status(index);
     current.outputCount = 0;
+    current.playbackOp[0] = '\0';
     for (int16_t i = 0; i + 1 < document.count(); ++i) {
       if (document.equals(i, "mode") &&
           document.token(i + 1).type == JsonTokenType::String) {
         document.stringValue(i + 1, current.mode, sizeof(current.mode));
+      } else if (document.equals(i, "op") &&
+                 document.token(i + 1).type == JsonTokenType::String) {
+        document.stringValue(i + 1, current.playbackOp, sizeof(current.playbackOp));
       } else if ((document.equals(i, "file") || document.equals(i, "name")) &&
                  document.token(i + 1).type == JsonTokenType::String) {
         char candidate[64];
@@ -496,7 +500,10 @@ class PixLiteClient {
         ++current.outputCount;
       }
     }
-    if (strcasecmp(current.mode, "playback") != 0) {
+    // Live/Test, and the file-less built-in Blank playback, have no current
+    // file. lastScene is kept so Next/Previous continues from there.
+    if (strcasecmp(current.mode, "playback") != 0 ||
+        strcasecmp(current.playbackOp, "Blank") == 0) {
       current.currentFile[0] = '\0';
     }
   }

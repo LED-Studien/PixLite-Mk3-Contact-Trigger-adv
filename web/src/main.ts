@@ -12,6 +12,8 @@ let state: Json = {};
 let password = sessionStorage.getItem('advatekPassword') ?? '';
 let pins = [1, 2, 15, 16, 18, 38, 39, 40];
 let isolatedInputs = false;
+// Boards with a touch display may run inputs from on-screen buttons only.
+let touchInputs = false;
 let inputSaveTimer: number | undefined;
 let inputSaveRevision = 0;
 let inputSaveActive = false;
@@ -67,6 +69,19 @@ async function api(path: string, init: RequestInit = {}) {
   const data = await response.json();
   if (!response.ok) throw new ApiError(data.error || `Request failed (${response.status})`, data);
   return data;
+}
+
+// After a network change the page cannot follow the controller: tell the
+// installer where to find it instead of reporting connection errors.
+function showRestartNotice(target: string, hostname: string) {
+  const button = $<HTMLButtonElement>('apply-network');
+  button.disabled = true;
+  button.textContent = 'Restarting...';
+  $('network-notice').innerHTML =
+    `<b>Settings saved - the controller is restarting.</b> It now joins ${escapeHtml(target)}. ` +
+    `Connect this device to that network and open ` +
+    `<a href="http://${escapeHtml(hostname)}.local/">http://${escapeHtml(hostname)}.local/</a>.`;
+  toast('Settings saved - restarting');
 }
 
 function toast(message: unknown, error = false) {
@@ -145,7 +160,12 @@ function renderStatus() {
   $('setup-progress').textContent = done === 3 ? 'Ready' : `${done} of 3 setup steps`;
 }
 
+// Set once network settings were accepted: the controller restarts and its
+// access point or address disappears, so polling errors are expected.
+let restartingTo = '';
+
 async function refreshState() {
+  if (restartingTo) return;
   try {
     state = await api('/api/state');
     if (!state.pixlites) state.pixlites = state.pixlite?.host
@@ -183,7 +203,7 @@ function updateInputActivity(inputs: Json[] = []) {
 }
 
 async function refreshInputs() {
-  if (inputPollActive) return;
+  if (inputPollActive || restartingTo) return;
   inputPollActive = true;
   try {
     const snapshot = await api('/api/inputs');
@@ -305,16 +325,16 @@ function actionEditor(index: number, edge: Edge, title: string, action: Json) {
 // exposes only enabled slots, so a one-button installation starts with one card.
 function renderInputs() {
   const active = config.inputs.map((input: Json, index: number) => ({input, index})).filter((x: Json) => x.input.enabled);
-  $('input-count').textContent = `${active.length} of 8 inputs`;
+  $('input-count').textContent = `${active.length} of ${config.inputs.length} inputs`;
   $('input-empty').hidden = active.length > 0;
-  $('add-input').toggleAttribute('disabled', active.length >= 8);
+  $('add-input').toggleAttribute('disabled', active.length >= config.inputs.length);
   $('input-list').innerHTML = active.map(({input, index}: Json) => `
     <details class="input-card" data-input="${index}" open>
-      <summary><span class="input-summary"><span class="input-title"><i id="i${index}-activity" class="input-activity" role="img" aria-label="Input activity; flashes white on contact make and break"></i><strong>${escapeHtml(input.name || `Input ${index + 1}`)}</strong></span><small>${input.gpio == null ? `Select ${isolatedInputs ? 'an input terminal' : 'a pin'}` : inputLabel(input.gpio)} · ${input.mode === 'maintained' ? 'Maintained switch' : 'Momentary button'}</small></span><span class="tag">${input.debounceMs || 100} ms debounce</span></summary>
+      <summary><span class="input-summary"><span class="input-title"><i id="i${index}-activity" class="input-activity" role="img" aria-label="Input activity; flashes white on contact make and break"></i><strong>${escapeHtml(input.name || `Input ${index + 1}`)}</strong></span><small>${input.gpio == null ? (touchInputs ? 'Display button only' : `Select ${isolatedInputs ? 'an input terminal' : 'a pin'}`) : `${inputLabel(input.gpio)}${touchInputs ? ' + display button' : ''}`} · ${input.mode === 'maintained' ? 'Maintained switch' : 'Momentary button'}</small></span><span class="tag">${input.debounceMs || 100} ms debounce</span></summary>
       <div class="input-body">
         <div class="input-basics">
           <label>Name<input id="i${index}-name" maxlength="31" value="${escapeHtml(input.name || `Input ${index + 1}`)}" /></label>
-          <label>${isolatedInputs ? 'Input terminal' : 'GPIO pin'}<select id="i${index}-gpio"><option value="-1">Select ${isolatedInputs ? 'input' : 'pin'}</option>${pins.map(pin => `<option value="${pin}" ${input.gpio === pin ? 'selected' : ''}>${inputLabel(pin)}</option>`).join('')}</select></label>
+          <label>${isolatedInputs ? 'Input terminal' : 'GPIO pin'}<select id="i${index}-gpio"><option value="-1">${touchInputs ? 'Display button only' : `Select ${isolatedInputs ? 'input' : 'pin'}`}</option>${pins.map(pin => `<option value="${pin}" ${input.gpio === pin ? 'selected' : ''}>${inputLabel(pin)}</option>`).join('')}</select></label>
           <label>Contact type<select id="i${index}-mode"><option value="momentary">Momentary button</option><option value="maintained" ${input.mode === 'maintained' ? 'selected' : ''}>Maintained switch</option></select></label>
           <label>Debounce (ms)<input id="i${index}-debounce" type="number" min="10" max="2000" value="${input.debounceMs || 100}" /></label>
           <label class="polarity"><input id="i${index}-nc" type="checkbox" ${input.normallyClosed ? 'checked' : ''} /> Normally closed</label>
@@ -440,9 +460,11 @@ function captureInputs() {
 function validateInputs() {
   const used = new Set<number>();
   for (const input of config.inputs.filter((item: Json) => item.enabled)) {
-    if (input.gpio == null) throw new Error(`${input.name}: select ${isolatedInputs ? 'an input terminal' : 'a GPIO pin'}`);
-    if (used.has(input.gpio)) throw new Error(`${inputLabel(input.gpio)} is assigned more than once`);
-    used.add(input.gpio);
+    if (input.gpio == null && !touchInputs) throw new Error(`${input.name}: select ${isolatedInputs ? 'an input terminal' : 'a GPIO pin'}`);
+    if (input.gpio != null) {
+      if (used.has(input.gpio)) throw new Error(`${inputLabel(input.gpio)} is assigned more than once`);
+      used.add(input.gpio);
+    }
     if (input.debounceMs < 10 || input.debounceMs > 2000) throw new Error(`${input.name}: debounce must be 10–2000 ms`);
     for (const action of [input.onAction, input.offAction]) {
       if (action.kind !== 'none' && !config.pixlites.some((p: Json) => p.id === action.targetId)) throw new Error(`${input.name}: choose a PixLite Mk3 for each action`);
@@ -514,6 +536,7 @@ function renderConfig() {
   pins = config.boardCapabilities?.allowedInputPins ?? pins;
   applyNetworkCapabilities();
   isolatedInputs = config.boardCapabilities?.inputHardware === 'isolated';
+  touchInputs = config.boardCapabilities?.touchInputs === true;
   $('status-led-enabled').toggleAttribute('checked', config.statusLed?.enabled);
   $<HTMLInputElement>('status-led-enabled').checked = config.statusLed?.enabled;
   setValue('status-led-brightness', config.statusLed?.brightnessPercent ?? 100);
@@ -694,7 +717,19 @@ $('apply-network').onclick = async () => {
       [uplink]: addressing,
     };
     if (value('wifi-password')) network.wifiPassword = value('wifi-password');
-    await api('/api/network/apply', {method: 'POST', body: JSON.stringify({network})});
+    const target = uplink === 'wifi' ? `Wi-Fi "${network.wifiSsid}"` : 'the wired network';
+    restartingTo = target;
+    try {
+      await api('/api/network/apply', {method: 'POST', body: JSON.stringify({network})});
+    } catch (error) {
+      // A rejected save returns an HTTP error with a message; only a lost
+      // connection (TypeError) means the controller is already restarting.
+      if (!(error instanceof TypeError)) {
+        restartingTo = '';
+        throw error;
+      }
+    }
+    showRestartNotice(target, hostname);
   } catch (error) {
     delete button.dataset.confirm;
     button.textContent = 'Save network and restart';

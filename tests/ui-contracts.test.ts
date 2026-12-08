@@ -70,7 +70,8 @@ describe('compact commissioning UI contracts', () => {
     expect(script).toContain("findIndex((input: Json) => !input.enabled)");
     expect(script).toContain('debounceMs: 100');
     expect(script).toContain('data-remove-input');
-    expect(script).toContain('active.length >= 8');
+    // The slot count follows the firmware (12 inputs since schema v6).
+    expect(script).toContain('active.length >= config.inputs.length');
   });
 
   it('autosaves valid input edits without requiring a save button', () => {

@@ -9,9 +9,9 @@
 
 namespace advatek {
 
-inline constexpr size_t CONFIG_REQUEST_LIMIT = 12U * 1024U;
+inline constexpr size_t CONFIG_REQUEST_LIMIT = 16U * 1024U;
 inline constexpr size_t PIXLITE_RESPONSE_LIMIT = 32U * 1024U;
-inline constexpr size_t CONFIG_TOKEN_CAPACITY = 768;
+inline constexpr size_t CONFIG_TOKEN_CAPACITY = 1536;
 inline constexpr uint8_t DIAGNOSTIC_CAPACITY = 48;
 
 // Large, long-lived collections live in external PSRAM. If any required

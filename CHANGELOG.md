@@ -3,6 +3,75 @@
 This project follows semantic versioning for firmware and web UI releases.
 Configuration schema and board-profile versions are tracked independently.
 
+## [1.1.1] - 2026-11-25
+
+### Changed
+
+- On-screen button behaviour follows the input's on action (the contact
+  type only applies to wired contacts): Play scene, Play playlist, Live
+  mode, Blank and the test modes form one selection group; Next/Previous
+  scene, Release override and inputs without action are push buttons (a
+  tap gives a pulse just longer than the debounce time); Brighter/Darker
+  act while held; Set intensity stays a slider.
+- Next/Previous scene (from the display or a wired contact) removes the
+  highlight of the selected display button without sending its off action.
+- The header shows what the primary PixLite currently outputs, as reported
+  by its status: the scene/playlist name without extension, "Blank" for the
+  built-in blank scene (`params.op`), otherwise the mode (e.g. Live), or
+  "PixLite offline".
+- The PixLite status is polled again 300 ms after every action, so the
+  header follows scene steps within about half a second.
+
+### Fixed
+
+- The touch UI and input handling froze for up to 2 s per log line or
+  touch while the board was connected to a PC that did not read the USB
+  serial port. USB serial output no longer blocks; the touch-coordinate
+  debug output was removed.
+
+## [1.1.0] - 2026-11-24
+
+Local fork release (based on `1.0.0-beta.6`).
+
+### Added
+
+- Board profile **ESP32-S3-DevKitC-1 N16R8** (Wi-Fi only) as the default
+  build: contacts on GPIO 4-7 and 15-18, setup access point while no Wi-Fi is
+  configured, automatic 15-minute access point if Wi-Fi does not connect
+  within 60 s after boot.
+- Board profile **Waveshare ESP32-S3-Touch-LCD-3.5** (Wi-Fi only) with an
+  on-device touch UI (requires the LovyanGFX library, tested with 1.3.0):
+  - header with Wi-Fi signal, SSID and IP, plus the access point when active;
+  - menu with Control, Status and Inputs pages;
+  - Control: on-screen buttons as a selection group (tap selects, tap again
+    deselects; the previous selection's off action runs first), hold buttons
+    for Brighter/Darker, a 0-100 % slider for Set intensity, vertical
+    scrolling and scrolling names for long labels;
+  - Status: the eight overview facts of the web page; Inputs: source,
+    contact type and actions per input.
+- Touch-only inputs ("Display button only") on boards with a touch display.
+- Wi-Fi diagnostics in the log (SSID, addressing, save results, NVS usage).
+
+### Changed
+
+- Up to **12 inputs** (configuration schema 6). Schema 1-5 records are
+  migrated automatically; inputs 9-12 start disabled.
+- The configuration is stored in a dedicated 64 KB NVS partition (`cfgnvs`,
+  see `firmware/AdvatekTrigger/partitions.csv`) and moved there once on the
+  first start. Builds without this partition table keep using the default NVS.
+- Advanced network settings in the web UI are grouped (operational Wi-Fi,
+  static IPv4 for the selected uplink, access and recovery); static IPv4
+  fields are only shown for Static IPv4.
+- Configuration requests may be up to 16 KB.
+
+### Fixed
+
+- Saving failed ("could not be written to flash") once the larger
+  configuration no longer fitted twice into the default NVS.
+- "Failed to fetch" after saving network settings: the controller now
+  restarts 1.5 s after answering, and the page shows where to reconnect
+  instead of reporting an error.
+
 ## [Unreleased]
 
 - Refocused public field-wiring guidance on complete off-the-shelf isolated

@@ -207,6 +207,7 @@ with dark/light themes and per-guide PDF/Markdown export controls.
 | [Getting started](docs/GETTING-STARTED.md) | First-time Arduino and commissioning users |
 | [Industrial 8DI getting started](docs/GETTING-STARTED-8DI-8RO.md) | Users of the isolated-input DIN-rail board |
 | [Software user guide](docs/USER-GUIDE.md) | Operators using a flashed and commissioned controller |
+| [Kurzanleitung Touch-Display](docs/ANLEITUNG-TOUCH-DISPLAY.md) (Deutsch) | Users of the Waveshare ESP32-S3-Touch-LCD-3.5 with on-screen controls |
 | [Hardware and project pinout](docs/HARDWARE.md) | First-time buyers and installers |
 | [Wiring](WIRING.md) | Installers wiring dry contacts |
 | [Protected contact inputs](docs/PROTECTED-CONTACT-INPUTS.md) | Builders adding cable and ground protection |

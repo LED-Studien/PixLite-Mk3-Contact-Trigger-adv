@@ -22,7 +22,7 @@
   Check the first boot
   Open Tools → Serial Monitor and select 115200 baud. A healthy boot reports:
 
-  firmware 1.0.0-beta.6;
+  firmware 1.1.1;
   board profile esp32-s3-devkitc-1-wifi (default, ESP32-S3-DevKitC-1 N16R8);
   16 MB flash;
   usable 8 MB PSRAM.

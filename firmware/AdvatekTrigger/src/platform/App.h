@@ -17,11 +17,16 @@
 #include "MemoryResources.h"
 #include "NetworkManager.h"
 #include "PixLiteClient.h"
+#include "DisplayUi.h"
 #include "WebApi.h"
 
 namespace advatek {
 
-class App : public WebApiDelegate {
+class App : public WebApiDelegate
+#if defined(ADVATEK_DISPLAY_ST7796)
+    , public DisplayInputSink
+#endif
+{
  public:
   App()
       : board_(activeBoardProfile()),
@@ -33,6 +38,13 @@ class App : public WebApiDelegate {
 
   void begin() {
     Serial.begin(115200);
+#if ARDUINO_USB_CDC_ON_BOOT
+    // The USB serial log must never stall the firmware. When the board is
+    // plugged into a PC that does not read the port, each write would
+    // otherwise wait up to 20 x 100 ms for the full TX buffer, freezing the
+    // touch UI and input handling. Unread output is dropped instead.
+    Serial.setTxTimeoutMs(0);
+#endif
     delay(100);
     const bool memoryReady = memory_.begin();
     log_.begin();
@@ -68,6 +80,25 @@ class App : public WebApiDelegate {
       log_.add(LogLevel::Error, "Configuration storage (NVS) could not be opened; settings will not persist");
     }
     const bool loaded = store_.load(config_, board_, hostname);
+    size_t nvsUsed = 0;
+    size_t nvsTotal = 0;
+    if (!store_.usingDedicatedPartition()) {
+      log_.add(
+          LogLevel::Warning,
+          "Partition cfgnvs missing (stock partition scheme); configuration stays in default NVS");
+    } else if (store_.movedFromDefaultNvs()) {
+      log_.add(LogLevel::Info, "Configuration moved to dedicated NVS partition cfgnvs");
+    }
+    if (store_.nvsUsage(nvsUsed, nvsTotal)) {
+      // Each save rewrites one slot; warn early if NVS is running out of room.
+      const bool tight = nvsTotal && nvsUsed * 100U / nvsTotal >= 85U;
+      log_.addf(
+          tight ? LogLevel::Warning : LogLevel::Info,
+          "Config NVS usage %u of %u entries (%u bytes per slot)",
+          static_cast<unsigned>(nvsUsed),
+          static_cast<unsigned>(nvsTotal),
+          static_cast<unsigned>(sizeof(AppConfig)));
+    }
     // Preserve a clear release-to-ready sequence across the one-time direct
     // recovery restart: white means "recovery is starting"; cyan means the
     // isolated Ethernet service is ready for the computer to connect.
@@ -112,6 +143,108 @@ class App : public WebApiDelegate {
     // task. The extra 8 KB remains well inside the internal-heap budget and
     // gives network failures enough headroom to unwind safely.
     xTaskCreatePinnedToCore(networkTaskEntry, "network", 20480, this, 1, &networkTask_, 0);
+#if defined(ADVATEK_DISPLAY_ST7796)
+    const bool displayExpanderOk = display_.begin();
+    log_.add(
+        displayExpanderOk ? LogLevel::Info : LogLevel::Warning,
+        displayExpanderOk
+            ? "Display started"
+            : "Display started, but the TCA9554 panel reset did not respond");
+    log_.add(
+        display_.touchReady() ? LogLevel::Info : LogLevel::Warning,
+        display_.touchReady()
+            ? "Touch controller FT6336 detected"
+            : "Touch controller FT6336 did not respond; on-screen buttons disabled");
+    // Drawing takes a few milliseconds; keep it off the input-scanning loop.
+    xTaskCreatePinnedToCore(displayTaskEntry, "display", 8192, this, 1, &displayTask_, 0);
+#endif
+  }
+
+  // On-screen buttons (display task). Momentary buttons follow the finger;
+  // maintained inputs toggle a latch on every tap.
+  void setTouchInput(uint8_t index, bool pressed)
+#if defined(ADVATEK_DISPLAY_ST7796)
+      override
+#endif
+  {
+    if (index >= MAX_INPUTS || !board_.touchInputs) return;
+    // Push buttons (Next/Previous scene, Brighter/Darker which ramp while
+    // held, ...) follow the finger and leave the current selection alone.
+    if (touchPushInput(index)) {
+      touchTapUntil_[index] = 0;
+      touchActive_[index] = pressed;
+      return;
+    }
+    // Playback actions form one selection group: a tap selects the input
+    // and releases the previously selected one. The new selection is applied
+    // by scanInputs() only after the old one has released, so its off action
+    // always goes out before the new on action.
+    if (!pressed || touchPending_ == index || touchSlider(index)) return;
+    if (touchSelected_ == index) {
+      touchActive_[index] = false;
+      touchSelected_ = -1;
+      return;
+    }
+    if (touchSelected_ >= 0) touchActive_[touchSelected_] = false;
+    touchPendingSince_ = millis();
+    touchPending_ = static_cast<int8_t>(index);
+  }
+
+  // "Set intensity" inputs are shown as a 0-100 % slider. Every value is
+  // handed to scanInputs(), which publishes it as the input's on action.
+  void setTouchIntensity(uint8_t index, uint8_t percent)
+#if defined(ADVATEK_DISPLAY_ST7796)
+      override
+#endif
+  {
+    if (index >= MAX_INPUTS || !board_.touchInputs || !touchSlider(index)) return;
+    touchIntensity_[index] = static_cast<uint8_t>((percent > 100 ? 100 : percent) + 1);
+  }
+
+  void tapTouchInput(uint8_t index)
+#if defined(ADVATEK_DISPLAY_ST7796)
+      override
+#endif
+  {
+    if (index >= MAX_INPUTS || !board_.touchInputs || !touchPushInput(index)) return;
+    // Hold the contact just past the debounce time so the tap registers.
+    const uint32_t until = millis() + config_.inputs[index].debounceMs + 60U;
+    touchTapUntil_[index] = until ? until : 1;
+    touchActive_[index] = true;
+  }
+
+  // On-screen behaviour follows the on action (the contact type only applies
+  // to wired contacts): actions that change what the PixLite outputs form one
+  // selection group, everything else is a push button.
+  bool touchSelectionInput(uint8_t index) const {
+    switch (config_.inputs[index].onAction.kind) {
+      case ActionKind::PlayScene:
+      case ActionKind::PlayPlaylist:
+      case ActionKind::StopPlayback:
+      case ActionKind::BlankOutputs:
+      case ActionKind::TestColor:
+      case ActionKind::TestColorFade:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  bool touchPushInput(uint8_t index) const {
+    return !touchSelectionInput(index) && !touchSlider(index);
+  }
+
+  bool touchSlider(uint8_t index) const {
+    return config_.inputs[index].onAction.kind == ActionKind::SetIntensity;
+  }
+
+  bool touchHoldInput(uint8_t index) const {
+    const ActionKind kind = config_.inputs[index].onAction.kind;
+    return kind == ActionKind::IntensityBrighter || kind == ActionKind::IntensityDarker;
+  }
+
+  bool inputActive(uint8_t index) const {
+    return index < MAX_INPUTS && runtime_[index].initialized && runtime_[index].stableActive;
   }
 
   void loop() {
@@ -249,6 +382,129 @@ class App : public WebApiDelegate {
   }
 
  private:
+#if defined(ADVATEK_DISPLAY_ST7796)
+  // Touch is polled every 25 ms; the full model (Wi-Fi, status texts) is
+  // refreshed twice per second. Drawing happens only when something changed.
+  static void displayTaskEntry(void *context) {
+    App *app = static_cast<App *>(context);
+    uint32_t nextModelAt = 0;
+    for (;;) {
+      const uint32_t now = millis();
+      if (dueAt(now, nextModelAt)) {
+        app->fillDisplayModel(app->displayModel_);
+        app->display_.update(app->displayModel_);
+        nextModelAt = now + 500;
+      }
+      app->display_.pollTouch(*app);
+      bool active[MAX_INPUTS];
+      for (uint8_t i = 0; i < MAX_INPUTS; ++i) active[i] = app->inputActive(i);
+      app->display_.updateInputActivity(active);
+      app->display_.tickMarquee();
+      vTaskDelay(pdMS_TO_TICKS(25));
+    }
+  }
+
+  // What the primary PixLite currently outputs, as reported by its status:
+  // the scene/playlist name during playback, otherwise the mode (Live,
+  // Blank, Test ...). Empty while no PixLite is configured or reachable.
+  void describePlayback(char *out, size_t capacity) {
+    out[0] = '\0';
+    if (!config_.pixliteCount) return;
+    const PixLiteStatus &status = pixlite_.primaryStatus();
+    if (!status.online) {
+      copyText(out, capacity, "PixLite offline");
+      return;
+    }
+    if (strcasecmp(status.mode, "playback") == 0 &&
+        strcasecmp(status.playbackOp, "Blank") == 0) {
+      copyText(out, capacity, "Blank");
+      return;
+    }
+    if (strcasecmp(status.mode, "playback") == 0) {
+      const char *file = status.currentFile[0] ? status.currentFile : status.lastScene;
+      copyText(out, capacity, file);
+      char *dot = strrchr(out, '.');
+      if (dot && dot != out) *dot = '\0';  // drop .scn / .pll
+      if (!out[0]) copyText(out, capacity, "Playback");
+      return;
+    }
+    copyText(out, capacity, status.mode);
+    if (out[0] >= 'a' && out[0] <= 'z') out[0] = static_cast<char>(out[0] - 'a' + 'A');
+  }
+
+  void fillDisplayModel(DisplayModel &model) {
+    memset(&model, 0, sizeof(model));
+    DisplayHeader &header = model.header;
+    header.wifiConfigured = config_.network.wifiSsid[0] != '\0';
+    copyText(header.ssid, sizeof(header.ssid), config_.network.wifiSsid);
+    header.wifiConnected = header.wifiConfigured && network_.wifiConnected();
+    if (header.wifiConnected) {
+      header.signalBars = signalBarsForRssi(network_.wifiRssiDbm());
+      copyText(header.deviceIp, sizeof(header.deviceIp), network_.localIP().toString().c_str());
+    } else if (header.wifiConfigured) {
+      copyText(header.wifiState, sizeof(header.wifiState), "connecting...");
+    }
+    header.apRunning = network_.accessPointRunning();
+    if (header.apRunning) {
+      copyText(header.apName, sizeof(header.apName), network_.accessPointName());
+      copyText(header.apIp, sizeof(header.apIp), network_.accessPointIP().toString().c_str());
+    }
+    describePlayback(header.playback, sizeof(header.playback));
+
+    uint8_t enabled = 0;
+    for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
+      const InputConfig &input = config_.inputs[i];
+      DisplayInput &shown = model.inputs[i];
+      shown.enabled = input.enabled;
+      if (!input.enabled) continue;
+      ++enabled;
+      const uint8_t gpio = config_.hardware.inputGpios[i];
+      shown.active = inputActive(i);
+      shown.hasGpio = gpio != PIN_UNASSIGNED && pinAllowed(board_, gpio);
+      shown.gpio = shown.hasGpio ? gpio : 0;
+      shown.maintained = input.mode == InputMode::Maintained;
+      shown.holdToRepeat = touchHoldInput(i);
+      shown.selection = touchSelectionInput(i);
+      shown.slider = touchSlider(i);
+      shown.sliderDefault = input.onAction.intensityPercent;
+      shown.normallyClosed = input.normallyClosed;
+      copyText(shown.name, sizeof(shown.name), input.name);
+      describeAction(input.onAction, shown.onText, sizeof(shown.onText));
+      describeAction(input.offAction, shown.offText, sizeof(shown.offText));
+    }
+
+    // Same eight facts as the "Contact Trigger" overview of the web page.
+    char (*values)[44] = model.status.values;
+    const bool online = network_.uplinkConnected();
+    copyText(values[0], sizeof(values[0]), online ? network_.localIP().toString().c_str() : "Unavailable");
+    snprintf(values[1], sizeof(values[1]), "http://%s.local/", config_.network.hostname);
+    uint8_t pixlitesOnline = 0;
+    for (uint8_t i = 0; i < config_.pixliteCount && i < MAX_PIXLITES; ++i) {
+      if (pixlite_.status(i).online) ++pixlitesOnline;
+    }
+    snprintf(values[2], sizeof(values[2]), "%u online / %u added", pixlitesOnline, config_.pixliteCount);
+    snprintf(values[3], sizeof(values[3]), "%u configured%s", enabled,
+             configurationNeedsRemap(config_, board_) ? " / remap required" : "");
+    if (header.wifiConnected) {
+      snprintf(values[4], sizeof(values[4]), "Connected  %ld dBm",
+               static_cast<long>(network_.wifiRssiDbm()));
+    } else if (header.apRunning && !header.wifiConfigured) {
+      copyText(values[4], sizeof(values[4]), "Setup access point active");
+    } else {
+      copyText(values[4], sizeof(values[4]), network_.wifiStatusName());
+    }
+    if (memory_.ready) {
+      snprintf(values[5], sizeof(values[5]), "%u KB internal free",
+               static_cast<unsigned>(memorySnapshot_.internalFree / 1024));
+    } else {
+      copyText(values[5], sizeof(values[5]), "Degraded recovery mode");
+    }
+    copyText(values[6], sizeof(values[6]), FIRMWARE_VERSION);
+    snprintf(values[7], sizeof(values[7]), "%lu minutes",
+             static_cast<unsigned long>(millis() / 60000UL));
+  }
+#endif
+
   static void networkTaskEntry(void *context) {
     static_cast<App *>(context)->networkTask();
   }
@@ -288,6 +544,8 @@ class App : public WebApiDelegate {
         for (uint8_t target = 0; target < MAX_PIXLITES; ++target) {
           if (mailboxes_[target].take(pending, millis())) {
             pixlite_.execute(target, pending.action);
+            // Ask the controller what it plays now (header, scene steps).
+            pollDue[target] = millis() + 300;
           }
         }
       }
@@ -390,6 +648,10 @@ class App : public WebApiDelegate {
   void configurePins() {
     for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
       runtime_[i].initialized = false;
+      touchActive_[i] = false;
+      touchTapUntil_[i] = 0;
+      touchSelected_ = -1;
+      touchPending_ = -1;
       const uint8_t gpio = config_.hardware.inputGpios[i];
       if (config_.inputs[i].enabled && gpio != PIN_UNASSIGNED && pinAllowed(board_, gpio)) {
         pinMode(gpio, INPUT_PULLUP);
@@ -397,8 +659,63 @@ class App : public WebApiDelegate {
     }
   }
 
+  void publishTouchIntensities(uint32_t now) {
+    for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
+      const uint8_t requested = touchIntensity_[i];
+      if (!requested) continue;
+      touchIntensity_[i] = 0;
+      if (!config_.inputs[i].enabled || !touchSlider(i)) continue;
+      ActionConfig action = config_.inputs[i].onAction;
+      action.intensityPercent = static_cast<uint8_t>(requested - 1);
+      publishAction(i, true, action, now);
+    }
+  }
+
+  // Releases the on-screen selection without an off action (the selected
+  // scene is no longer what plays after Next/Previous scene).
+  void clearTouchSelectionSilently(uint32_t now) {
+    if (!board_.touchInputs) return;
+    touchPending_ = -1;
+    const int8_t selected = touchSelected_;
+    if (selected < 0) return;
+    touchSelected_ = -1;
+    touchActive_[selected] = false;
+    InputRuntime &runtime = runtime_[selected];
+    runtime.lastRawActive = false;
+    runtime.stableActive = false;
+    runtime.rawChangedAt = now;
+    runtime.rampActive = false;
+  }
+
+  void applyPendingTouchSelection(uint32_t now) {
+    const int8_t pending = touchPending_;
+    if (pending < 0) return;
+    const int8_t previous = touchSelected_;
+    if (previous >= 0) {
+      const InputRuntime &old = runtime_[previous];
+      const bool released = !old.initialized || !old.stableActive;
+      // A wired contact may keep the old input active; do not wait forever.
+      const uint32_t limit = config_.inputs[previous].debounceMs + 50U;
+      if (!released && static_cast<uint32_t>(now - touchPendingSince_) < limit) return;
+    }
+    touchActive_[pending] = true;
+    touchSelected_ = pending;
+    touchPending_ = -1;
+  }
+
   void scanInputs() {
     const uint32_t now = millis();
+    if (board_.touchInputs) {
+      for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
+        const uint32_t until = touchTapUntil_[i];
+        if (until && dueAt(now, until)) {
+          touchTapUntil_[i] = 0;
+          touchActive_[i] = false;
+        }
+      }
+      applyPendingTouchSelection(now);
+      publishTouchIntensities(now);
+    }
     for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
       const InputConfig &input = config_.inputs[i];
       InputRuntime &runtime = runtime_[i];
@@ -407,12 +724,19 @@ class App : public WebApiDelegate {
         continue;
       }
       const uint8_t gpio = config_.hardware.inputGpios[i];
-      if (gpio == PIN_UNASSIGNED || !pinAllowed(board_, gpio)) {
+      const bool hasGpio = gpio != PIN_UNASSIGNED && pinAllowed(board_, gpio);
+      const bool touch = board_.touchInputs && touchActive_[i];
+      if (!hasGpio && !board_.touchInputs) {
         runtime.rampActive = false;
         continue;
       }
-      const bool pinLow = digitalRead(gpio) == LOW;
-      const bool active = input.normallyClosed ? !pinLow : pinLow;
+      // An on-screen button acts like a closed contact; it is OR-ed with a
+      // wired contact on the same input and passes the same debounce/actions.
+      bool active = touch;
+      if (hasGpio) {
+        const bool pinLow = digitalRead(gpio) == LOW;
+        active = active || (input.normallyClosed ? !pinLow : pinLow);
+      }
       const InputEvent event = InputEngine::update(runtime, active, input.debounceMs, now);
       if (event.occurred) {
         flashStatusLed(now);
@@ -422,6 +746,10 @@ class App : public WebApiDelegate {
         ActionConfig action = configured;
         prepareIntensityAction(runtime, action, event.active, now);
         publishAction(i, event.active, action, now);
+        if (configured.kind == ActionKind::NextScene ||
+            configured.kind == ActionKind::PreviousScene) {
+          clearTouchSelectionSilently(now);
+        }
       }
       if (runtime.rampActive && dueAt(now, runtime.rampDueAt)) {
         ActionConfig repeated = input.onAction;
@@ -687,6 +1015,17 @@ class App : public WebApiDelegate {
   ActionMailbox mailboxes_[MAX_PIXLITES];
   WebApi web_;
   TaskHandle_t networkTask_ = nullptr;
+  volatile bool touchActive_[MAX_INPUTS]{};
+  volatile int8_t touchSelected_ = -1;
+  volatile uint32_t touchTapUntil_[MAX_INPUTS]{};  // 0 = no tap pulse running
+  volatile uint8_t touchIntensity_[MAX_INPUTS]{};  // 0 = none, else percent + 1
+  volatile int8_t touchPending_ = -1;
+  volatile uint32_t touchPendingSince_ = 0;
+#if defined(ADVATEK_DISPLAY_ST7796)
+  DisplayUi display_{WAVESHARE_TOUCH_LCD_35_DISPLAY};
+  DisplayModel displayModel_{};
+  TaskHandle_t displayTask_ = nullptr;
+#endif
   bool recoveryPressed_ = false;
   bool factoryResetRequested_ = false;
   uint32_t recoveryStartedAt_ = 0;

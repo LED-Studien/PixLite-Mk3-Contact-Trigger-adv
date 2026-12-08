@@ -167,7 +167,13 @@ class WebApi {
     log_.add(LogLevel::Info, "Local HTTP interface started (HTTP only; no TLS)");
   }
 
-  void loop() { server_.handleClient(); }
+  void loop() {
+    server_.handleClient();
+    if (restartAt_ && dueAt(millis(), restartAt_)) {
+      restartAt_ = 0;
+      ESP.restart();
+    }
+  }
 
  private:
   bool authorize() {
@@ -222,6 +228,7 @@ class WebApi {
     chunk += "]},\"boardCapabilities\":{\"displayName\":\"" +
              jsonEscape(board_.displayName) + "\",\"ethernet\":" +
              String(board_.ethernetKind != EthernetKind::None ? "true" : "false") +
+             ",\"touchInputs\":" + String(board_.touchInputs ? "true" : "false") +
              ",\"inputHardware\":\"";
     chunk += board_.inputHardwareKind == InputHardwareKind::IsolatedDigitalInput
                  ? "isolated"
@@ -579,7 +586,7 @@ class WebApi {
   void applyConfiguration(bool restart = false) {
     const String requestBody = server_.arg("plain");
     if (!payloadWithinLimit(requestBody.length(), CONFIG_REQUEST_LIMIT)) {
-      sendError(413, "Configuration request exceeds 12 KB");
+      sendError(413, "Configuration request exceeds 16 KB");
       return;
     }
     if (!memory_.configTokens) {
@@ -632,8 +639,9 @@ class WebApi {
     delegate_.configurationChanged();
     sendJson(200, "{\"ok\":true,\"remapRequired\":false}");
     if (restart) {
-      delay(100);
-      ESP.restart();
+      // Restart from loop() so the response is fully sent and the client
+      // closes the connection before the access point/uplink disappears.
+      restartAt_ = millis() + 1500UL;
     }
   }
 
@@ -646,6 +654,7 @@ class WebApi {
   MemoryResources &memory_;
   WebApiDelegate &delegate_;
   WebServer server_;
+  uint32_t restartAt_ = 0;
 };
 
 }  // namespace advatek

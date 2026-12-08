@@ -7,7 +7,10 @@
 
 namespace advatek {
 
-inline constexpr uint8_t MAX_INPUTS = 8;
+// Schema v6 raised the input count from 8 to 12 for on-screen buttons.
+// Stored layouts up to schema v5 always hold LEGACY_MAX_INPUTS inputs.
+inline constexpr uint8_t LEGACY_MAX_INPUTS = 8;
+inline constexpr uint8_t MAX_INPUTS = 12;
 inline constexpr uint8_t MAX_PIXLITES = 16;
 inline constexpr uint8_t MAX_DISCOVERED_DEVICES = 64;
 inline constexpr uint8_t MAX_MEDIA_FILES = 128;
@@ -194,6 +197,9 @@ struct PixLiteStatus {
   bool online;
   char mode[16];
   char currentFile[64];
+  // statusRead params.op during playback: "File" for scenes/playlists,
+  // "Blank" for the built-in blank scene (which has no file name).
+  char playbackOp[12];
   // PixLite reports no current file after Live/Stop. Keep the last scene
   // separately so Next/Previous continues from where the operator left off.
   // Status records live in PSRAM, so this does not consume scarce static DRAM.

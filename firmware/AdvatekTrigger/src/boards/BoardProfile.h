@@ -74,7 +74,13 @@ struct BoardProfile {
   uint8_t minimumPsramMb;
   RtcCapability rtc;
   bool (*beginEthernet)(const BoardProfile &profile);
+  // Boards with a touch display can operate inputs from on-screen buttons.
+  // Such inputs may be enabled without a GPIO (touch-only inputs).
+  bool touchInputs;
 };
+
+// Ethernet callback for Wi-Fi-only boards (EthernetKind::None).
+inline bool beginNoEthernet(const BoardProfile &) { return false; }
 
 inline bool pinAllowed(const BoardProfile &profile, uint8_t pin) {
   for (uint8_t i = 0; i < profile.allowedInputPinCount; ++i) {

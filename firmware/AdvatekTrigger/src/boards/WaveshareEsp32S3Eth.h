@@ -62,6 +62,7 @@ inline const BoardProfile WAVESHARE_ESP32_S3_ETH = {
     8,
     {false, -1, -1, 0},
     beginW5500SpiEthernet,
+    false,
 };
 
 }  // namespace advatek

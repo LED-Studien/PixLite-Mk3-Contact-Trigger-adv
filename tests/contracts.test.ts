@@ -68,7 +68,7 @@ describe('repository contracts', () => {
       'firmware/AdvatekTrigger/src/platform/PixLiteClient.h',
       'utf8',
     );
-    expect(source).toContain('CONFIG_REQUEST_LIMIT = 12U * 1024U');
+    expect(source).toContain('CONFIG_REQUEST_LIMIT = 16U * 1024U');
     expect(source).toContain('PIXLITE_RESPONSE_LIMIT = 32U * 1024U');
     expect(source).toContain('MALLOC_CAP_SPIRAM');
     expect(source).toContain('if (!ready) release()');
@@ -114,14 +114,20 @@ describe('repository contracts', () => {
     expect(webApi).toContain('server_.on("/api/inputs", HTTP_GET');
   });
 
-  it('persists status LED controls and migrates the Test Color schema v5', () => {
+  it('persists status LED controls and migrates up to the 12-input schema v6', () => {
     const versions = readFileSync('firmware/AdvatekTrigger/src/core/Versions.h', 'utf8');
+    const types = readFileSync('firmware/AdvatekTrigger/src/core/Types.h', 'utf8');
     const migration = readFileSync('firmware/AdvatekTrigger/src/core/ConfigMigration.h', 'utf8');
     const configJson = readFileSync('firmware/AdvatekTrigger/src/core/ConfigJson.h', 'utf8');
-    expect(versions).toContain('CONFIG_SCHEMA_VERSION = 5');
+    expect(versions).toContain('CONFIG_SCHEMA_VERSION = 6');
+    expect(types).toContain('LEGACY_MAX_INPUTS = 8');
+    expect(types).toContain('MAX_INPUTS = 12');
     expect(migration).toContain('struct AppConfigV2');
     expect(migration).toContain('struct AppConfigV3');
     expect(migration).toContain('struct AppConfigV4');
+    expect(migration).toContain('struct AppConfigV5');
+    expect(migration).toContain('InputConfig inputs[LEGACY_MAX_INPUTS]');
+    expect(migration).toContain('initializeAddedInputs');
     expect(migration).toContain('migrateActionV4');
     expect(migration).toContain('migrateLegacyPixLite');
     expect(configJson).toContain('"brightnessPercent"');

@@ -109,12 +109,12 @@ inline ValidationResult validateConfig(const AppConfig &config, const BoardProfi
     const InputConfig &input = config.inputs[i];
     if (!input.enabled) continue;
     const uint8_t gpio = config.hardware.inputGpios[i];
-    if (gpio == PIN_UNASSIGNED) {
+    if (gpio == PIN_UNASSIGNED && !board.touchInputs) {
       result.valid = false;
       snprintf(result.message, sizeof(result.message), "Input %u needs a GPIO assignment.", i + 1);
       return result;
     }
-    if (!pinAllowed(board, gpio)) {
+    if (gpio != PIN_UNASSIGNED && !pinAllowed(board, gpio)) {
       result.valid = false;
       snprintf(result.message, sizeof(result.message), "Input %u uses GPIO %u, which is not permitted by this board profile.", i + 1, gpio);
       return result;
@@ -138,7 +138,8 @@ inline ValidationResult validateConfig(const AppConfig &config, const BoardProfi
       }
     }
     for (uint8_t other = i + 1; other < MAX_INPUTS; ++other) {
-      if (config.inputs[other].enabled && config.hardware.inputGpios[other] == gpio) {
+      if (gpio != PIN_UNASSIGNED && config.inputs[other].enabled &&
+          config.hardware.inputGpios[other] == gpio) {
         result.valid = false;
         snprintf(result.message, sizeof(result.message), "Inputs %u and %u share GPIO %u.", i + 1, other + 1, gpio);
         return result;
@@ -153,7 +154,11 @@ inline bool configurationNeedsRemap(const AppConfig &config, const BoardProfile 
   for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
     if (!config.inputs[i].enabled) continue;
     const uint8_t gpio = config.hardware.inputGpios[i];
-    if (gpio == PIN_UNASSIGNED || !pinAllowed(board, gpio)) return true;
+    if (gpio == PIN_UNASSIGNED) {
+      if (!board.touchInputs) return true;
+      continue;
+    }
+    if (!pinAllowed(board, gpio)) return true;
   }
   return false;
 }

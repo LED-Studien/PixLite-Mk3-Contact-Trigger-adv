@@ -74,7 +74,7 @@ struct AppConfigV1 {
   NetworkConfig network;
   PixLiteConfigV3 pixlite;
   SecurityConfig security;
-  InputConfigV1 inputs[MAX_INPUTS];
+  InputConfigV1 inputs[LEGACY_MAX_INPUTS];
 };
 
 // Frozen schema-v2 layout. Schema v3 adds StatusLedConfig without changing
@@ -82,7 +82,7 @@ struct AppConfigV1 {
 struct HardwareBindingV2 {
   char boardId[40];
   char profileVersion[16];
-  uint8_t inputGpios[MAX_INPUTS];
+  uint8_t inputGpios[LEGACY_MAX_INPUTS];
 };
 
 struct AppConfigV2 {
@@ -95,7 +95,7 @@ struct AppConfigV2 {
   NetworkConfig network;
   PixLiteConfigV3 pixlite;
   SecurityConfig security;
-  InputConfigV4 inputs[MAX_INPUTS];
+  InputConfigV4 inputs[LEGACY_MAX_INPUTS];
 };
 
 // Frozen schema-v3 layout. Schema v4 adds the managed PixLite collection while
@@ -112,7 +112,7 @@ struct AppConfigV3 {
   PixLiteConfigV3 pixlite;
   SecurityConfig security;
   StatusLedConfig statusLed;
-  InputConfigV4 inputs[MAX_INPUTS];
+  InputConfigV4 inputs[LEGACY_MAX_INPUTS];
 };
 
 // Frozen schema-v4 layout. Schema v5 adds Test Color to actions without
@@ -131,8 +131,54 @@ struct AppConfigV4 {
   PixLiteConfig pixlites[MAX_PIXLITES];
   SecurityConfig security;
   StatusLedConfig statusLed;
-  InputConfigV4 inputs[MAX_INPUTS];
+  InputConfigV4 inputs[LEGACY_MAX_INPUTS];
 };
+
+// Frozen schema-v5 layout: identical to v6 except that it stores
+// LEGACY_MAX_INPUTS inputs. Schema v6 adds inputs 9-12 for on-screen buttons.
+struct AppConfigV5 {
+  uint32_t magic;
+  uint16_t schemaVersion;
+  uint16_t reserved;
+  uint32_t sequence;
+  uint32_t crc32;
+  HardwareBindingV2 hardware;
+  NetworkConfig network;
+  uint8_t pixliteCount;
+  uint8_t primaryPixliteIndex;
+  uint8_t pixliteReserved[2];
+  PixLiteConfig pixlites[MAX_PIXLITES];
+  SecurityConfig security;
+  StatusLedConfig statusLed;
+  InputConfig inputs[LEGACY_MAX_INPUTS];
+};
+
+// Inputs that did not exist in the stored schema start disabled, unassigned
+// and with the same defaults as a factory configuration.
+inline void initializeAddedInputs(AppConfig &destination) {
+  for (uint8_t i = LEGACY_MAX_INPUTS; i < MAX_INPUTS; ++i) {
+    InputConfig &input = destination.inputs[i];
+    memset(&input, 0, sizeof(input));
+    input.mode = InputMode::Momentary;
+    input.debounceMs = 100;
+    snprintf(input.name, sizeof(input.name), "Input %u", i + 1);
+    ActionConfig *actions[] = {&input.onAction, &input.offAction};
+    for (ActionConfig *action : actions) {
+      action->kind = ActionKind::None;
+      action->repeat = PlaybackRepeat::Forever;
+      action->outputSelection = OutputSelection::Pixels;
+      action->auxOutput = 1;
+      action->intensityPercent = 100;
+      action->intensityStepPercent = 5;
+      action->holdDelayMs = 400;
+      action->repeatIntervalMs = 250;
+      action->fadeMs = 250;
+      action->testRed = 255;
+      migrationCopyText(action->targetId, sizeof(action->targetId), "primary");
+    }
+    destination.hardware.inputGpios[i] = PIN_UNASSIGNED;
+  }
+}
 
 inline void migrateActionV4(
     const ActionConfigV4 &source,
@@ -174,7 +220,7 @@ inline void migrateInputV4(
 inline void migrateInputsV4(
     const InputConfigV4 *source,
     InputConfig *destination) {
-  for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
+  for (uint8_t i = 0; i < LEGACY_MAX_INPUTS; ++i) {
     migrateInputV4(source[i], destination[i]);
   }
 }
@@ -279,6 +325,39 @@ inline bool migrateStoredConfig(
     }
     return true;
   }
+  if (schemaVersion == 5 && storedLength == sizeof(AppConfigV5)) {
+    const AppConfigV5 &source = *reinterpret_cast<const AppConfigV5 *>(stored);
+    memset(&destination, 0, sizeof(destination));
+    destination.magic = source.magic;
+    destination.schemaVersion = CONFIG_SCHEMA_VERSION;
+    destination.reserved = source.reserved;
+    destination.sequence = source.sequence;
+    memcpy(&destination.hardware, &source.hardware, sizeof(source.hardware));
+    migrationCopyText(
+        destination.hardware.profileVersion,
+        sizeof(destination.hardware.profileVersion),
+        profileVersion);
+    for (uint8_t i = 0; i < LEGACY_MAX_INPUTS; ++i) {
+      const uint8_t gpio = source.hardware.inputGpios[i];
+      destination.hardware.inputGpios[i] =
+          gpio != PIN_UNASSIGNED &&
+                  migrationPinAllowed(gpio, allowedPins, allowedPinCount)
+              ? gpio
+              : PIN_UNASSIGNED;
+    }
+    destination.network = source.network;
+    destination.pixliteCount = source.pixliteCount;
+    destination.primaryPixliteIndex = source.primaryPixliteIndex;
+    memcpy(destination.pixliteReserved, source.pixliteReserved, sizeof(source.pixliteReserved));
+    memcpy(destination.pixlites, source.pixlites, sizeof(source.pixlites));
+    destination.security = source.security;
+    destination.statusLed = source.statusLed;
+    for (uint8_t i = 0; i < LEGACY_MAX_INPUTS; ++i) destination.inputs[i] = source.inputs[i];
+    initializeAddedInputs(destination);
+    destination.crc32 = 0;
+    migrated = true;
+    return true;
+  }
   if (schemaVersion == 4 && storedLength == sizeof(AppConfigV4)) {
     const AppConfigV4 &source = *reinterpret_cast<const AppConfigV4 *>(stored);
     memset(&destination, 0, sizeof(destination));
@@ -299,7 +378,7 @@ inline bool migrateStoredConfig(
         destination.hardware.profileVersion,
         sizeof(destination.hardware.profileVersion),
         profileVersion);
-    for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
+    for (uint8_t i = 0; i < LEGACY_MAX_INPUTS; ++i) {
       const uint8_t gpio = source.hardware.inputGpios[i];
       destination.hardware.inputGpios[i] =
           gpio != PIN_UNASSIGNED &&
@@ -307,6 +386,7 @@ inline bool migrateStoredConfig(
               ? gpio
               : PIN_UNASSIGNED;
     }
+    initializeAddedInputs(destination);
     destination.crc32 = 0;
     migrated = true;
     return true;
@@ -323,7 +403,7 @@ inline bool migrateStoredConfig(
         destination.hardware.profileVersion,
         sizeof(destination.hardware.profileVersion),
         profileVersion);
-    for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
+    for (uint8_t i = 0; i < LEGACY_MAX_INPUTS; ++i) {
       const uint8_t gpio = source.hardware.inputGpios[i];
       destination.hardware.inputGpios[i] =
           gpio != PIN_UNASSIGNED &&
@@ -336,6 +416,7 @@ inline bool migrateStoredConfig(
     destination.security = source.security;
     destination.statusLed = source.statusLed;
     migrateInputsV4(source.inputs, destination.inputs);
+    initializeAddedInputs(destination);
     destination.crc32 = 0;
     migrated = true;
     return true;
@@ -355,7 +436,7 @@ inline bool migrateStoredConfig(
         destination.hardware.profileVersion,
         sizeof(destination.hardware.profileVersion),
         profileVersion);
-    for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
+    for (uint8_t i = 0; i < LEGACY_MAX_INPUTS; ++i) {
       const uint8_t gpio = source.hardware.inputGpios[i];
       destination.hardware.inputGpios[i] =
           gpio != PIN_UNASSIGNED &&
@@ -369,6 +450,7 @@ inline bool migrateStoredConfig(
     migrateInputsV4(source.inputs, destination.inputs);
     destination.statusLed.enabled = true;
     destination.statusLed.brightnessPercent = 100;
+    initializeAddedInputs(destination);
     destination.crc32 = 0;
     migrated = true;
     return true;
@@ -391,7 +473,7 @@ inline bool migrateStoredConfig(
   destination.security = legacy.security;
   destination.statusLed.enabled = true;
   destination.statusLed.brightnessPercent = 100;
-  for (uint8_t i = 0; i < MAX_INPUTS; ++i) {
+  for (uint8_t i = 0; i < LEGACY_MAX_INPUTS; ++i) {
     const InputConfigV1 &source = legacy.inputs[i];
     InputConfig &target = destination.inputs[i];
     target.enabled = source.enabled;
@@ -406,6 +488,7 @@ inline bool migrateStoredConfig(
             ? source.gpio
             : PIN_UNASSIGNED;
   }
+  initializeAddedInputs(destination);
   destination.crc32 = 0;
   migrated = true;
   return true;

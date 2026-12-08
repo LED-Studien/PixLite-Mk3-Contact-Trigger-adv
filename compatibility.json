@@ -1,7 +1,7 @@
 {
-  "firmware": "1.0.0-beta.6",
-  "webUi": "1.0.0-beta.6",
-  "configurationSchema": 5,
+  "firmware": "1.1.1",
+  "webUi": "1.1.1",
+  "configurationSchema": 6,
   "protocols": {
     "adar": "v1.1",
     "pixliteApi": "v1.0-v1.9"
@@ -43,6 +43,16 @@
       "wifiStatus": "untested",
       "bootRecoveryStatus": "wifi-ap-untested",
       "inputStatus": "untested"
+    },
+    {
+      "id": "waveshare-esp32-s3-touch-lcd-3.5",
+      "profileVersion": "0.1.0",
+      "arduinoEsp32": "3.3.10",
+      "status": "experimental",
+      "ethernetStatus": "not-available",
+      "wifiStatus": "untested",
+      "bootRecoveryStatus": "wifi-ap-untested",
+      "inputStatus": "display-inputs-planned"
     }
   ]
 }

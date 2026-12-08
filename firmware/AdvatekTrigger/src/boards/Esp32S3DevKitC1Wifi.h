@@ -45,8 +45,6 @@ inline constexpr PinReservation DEVKITC_RESERVED_PINS[] = {
     {48, "Onboard RGB LED (board v1.0 and clones)"},
 };
 
-inline bool beginNoEthernet(const BoardProfile &) { return false; }
-
 inline const BoardProfile ESP32_S3_DEVKITC_1_WIFI = {
     "esp32-s3-devkitc-1-wifi",
     "ESP32-S3-DevKitC-1 N16R8 (Wi-Fi)",
@@ -70,6 +68,7 @@ inline const BoardProfile ESP32_S3_DEVKITC_1_WIFI = {
     8,
     {false, -1, -1, 0},
     beginNoEthernet,
+    false,
 };
 
 }  // namespace advatek
