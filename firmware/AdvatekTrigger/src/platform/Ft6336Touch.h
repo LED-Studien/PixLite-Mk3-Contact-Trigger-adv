@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../boards/ActiveBoard.h"
+#include "DisplayCommon.h"
 
 #if defined(ADVATEK_DISPLAY_ST7796)
 
@@ -8,16 +8,15 @@
 
 namespace advatek {
 
-struct TouchPoint {
-  int16_t x;
-  int16_t y;
-};
-
 // Polled FT6336 capacitive touch controller. It shares the Arduino Wire bus
 // with the TCA9554 expander, so no second I2C driver claims the same pins.
 // Only the display task calls read() after St7796Display::begin() started Wire.
 class Ft6336Touch {
  public:
+  static constexpr const char *DETECTED_MESSAGE = "Touch controller FT6336 detected";
+  static constexpr const char *MISSING_MESSAGE =
+      "Touch controller FT6336 did not respond; on-screen buttons disabled";
+
   // Maps the controller's native portrait coordinates (320 x 480) onto the
   // landscape screen (480 x 320) used by the display.
   static constexpr bool SWAP_XY = true;

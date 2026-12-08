@@ -53,6 +53,16 @@
       "wifiStatus": "untested",
       "bootRecoveryStatus": "wifi-ap-untested",
       "inputStatus": "display-inputs-planned"
+    },
+    {
+      "id": "waveshare-esp32-s3-touch-lcd-3.5b",
+      "profileVersion": "0.1.0",
+      "arduinoEsp32": "3.3.11",
+      "status": "experimental",
+      "ethernetStatus": "not-available",
+      "wifiStatus": "untested",
+      "bootRecoveryStatus": "wifi-ap-untested",
+      "inputStatus": "display-inputs-planned"
     }
   ]
 }

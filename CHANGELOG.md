@@ -3,6 +3,25 @@
 This project follows semantic versioning for firmware and web UI releases.
 Configuration schema and board-profile versions are tracked independently.
 
+## [Unreleased]
+
+### Added
+
+- Board profile **Waveshare ESP32-S3-Touch-LCD-3.5B** (also 3.5B-C, Wi-Fi
+  only) with the same touch UI as the 3.5. The 3.5B is different hardware:
+  AXS15231B display on QSPI with integrated touch (I2C 0x3B) instead of
+  ST7796/FT6336. Requires LovyanGFX 1.3.0 and GFX Library for Arduino 1.7.0.
+  The UI draws into a full-screen PSRAM frame buffer that is sent as a whole,
+  because the controller ignores the row start of partial windows over QSPI.
+- PlatformIO environments for both touch boards declare their display
+  libraries (`lib_deps`).
+
+### Changed
+
+- Display and touch drivers are selected per board behind one small
+  interface (`DisplayDriver.h`); colours, touch point and the TCA9554 panel
+  reset are shared (`DisplayCommon.h`).
+
 ## [1.1.1] - 2026-11-25
 
 ### Changed

@@ -1,4 +1,4 @@
-# Kurzanleitung: Touch-Display (Waveshare ESP32-S3-Touch-LCD-3.5)
+# Kurzanleitung: Touch-Display (Waveshare ESP32-S3-Touch-LCD-3.5 und 3.5B)
 
 Gilt für Firmware **1.1.1**. Das Display ist das Bedienteil im Alltag: Szenen
 starten, umschalten, Helligkeit regeln und den Zustand ablesen. Eingerichtet
@@ -10,11 +10,23 @@ wird alles über die **Web-Oberfläche**.
 
 - Arduino IDE 2 mit dem Boardpaket **esp32 von Espressif, Version 3.3.10 oder neuer**
 - Bibliothek **LovyanGFX** (Bibliotheksverwalter, getestet mit 1.3.0)
+- nur für das **3.5B**: zusätzlich Bibliothek **GFX Library for Arduino**
+  (Bibliotheksverwalter, getestet mit 1.7.0)
 
-**Sketch:** den Ordner
-`generated/AdvatekTrigger-Waveshare-ESP32-S3-Touch-LCD-3.5/` öffnen. Er enthält
-neben dem Sketch die Datei `partitions.csv`. Diese muss im Ordner bleiben, sie
-legt den Speicher für die Konfiguration an.
+**Welches Board?** Waveshare verkauft zwei verschiedene Boards mit 3,5-Zoll-Display.
+Die Bezeichnung steht auf der Platine:
+
+| Aufdruck | Sketch-Ordner |
+|---|---|
+| ESP32-S3-Touch-LCD-3.5 | `generated/AdvatekTrigger-Waveshare-ESP32-S3-Touch-LCD-3.5/` |
+| ESP32-S3-Touch-LCD-3.5B oder 3.5B-C | `generated/AdvatekTrigger-Waveshare-ESP32-S3-Touch-LCD-3.5B/` |
+
+Der falsche Sketch läuft zwar, das Display zeigt dann aber nur bunte Pixel
+und der Touch reagiert nicht.
+
+**Sketch:** den passenden Ordner öffnen. Er enthält neben dem Sketch die Datei
+`partitions.csv`. Diese muss im Ordner bleiben, sie legt den Speicher für die
+Konfiguration an.
 
 **Einstellungen unter „Werkzeuge“**
 
@@ -166,6 +178,7 @@ Off-Aktion. Bei vielen Eingängen scrollbar.
 | Aktionen lassen sich nicht speichern | Zuerst einen PixLite Mk3 anlegen. Jede Aktion braucht ein Ziel. |
 | Mitte der Kopfzeile: „PixLite offline“ | PixLite nicht erreichbar: Netz, IP und Benutzer/Passwort des PixLite prüfen. |
 | Taste reagiert anders als erwartet | Das Verhalten hängt von der **On-Aktion** ab (Tabelle in Abschnitt 3), nicht vom Kontakttyp. |
-| Display bleibt dunkel | Bibliothek LovyanGFX installiert? Sketch aus dem Ordner für das Touch-Board verwendet? |
+| Display bleibt dunkel | Bibliothek LovyanGFX (beim 3.5B auch GFX Library for Arduino) installiert? Sketch aus dem Ordner für das Touch-Board verwendet? |
+| Display zeigt nur bunte Pixel, Touch reagiert nicht | Sketch für die andere Board-Variante aufgespielt. Aufdruck prüfen (3.5 oder 3.5B) und den passenden Ordner hochladen. |
 | Speichern meldet „could not be saved to flash“ | Sketch ohne `partitions.csv` hochgeladen. Mit dem vollständigen Ordner erneut hochladen. |
 | Seriellen Log ansehen | Arduino IDE → Serieller Monitor, 115200 Baud. |

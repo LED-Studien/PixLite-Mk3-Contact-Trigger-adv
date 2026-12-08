@@ -1,9 +1,8 @@
 #pragma once
 
-#include "Ft6336Touch.h"
-#include "St7796Display.h"
+#include "DisplayDriver.h"
 
-#if defined(ADVATEK_DISPLAY_ST7796)
+#if defined(ADVATEK_HAS_DISPLAY)
 
 namespace advatek {
 
@@ -116,7 +115,7 @@ class DisplayUi {
  public:
   enum class Page : uint8_t { Control = 0, Status = 1, Inputs = 2 };
 
-  explicit DisplayUi(const St7796DisplayPins &pins) : lcd_(pins), touch_(pins) {}
+  explicit DisplayUi(const DisplayPins &pins) : lcd_(pins), touch_(pins) {}
 
   bool begin() {
     const bool expanderOk = lcd_.begin();
@@ -133,6 +132,10 @@ class DisplayUi {
   }
 
   bool touchReady() const { return touchReady_; }
+
+  // Sends what was drawn to the panel (no-op on directly drawn panels).
+  // Called once per display task cycle after all drawing.
+  void present() { lcd_.present(); }
 
   // Full model refresh (twice per second). Redraws only what changed.
   void update(const DisplayModel &model) {
@@ -190,6 +193,7 @@ class DisplayUi {
       if (top < 0 || top + NAME_STRIP_HEIGHT > contentHeight()) continue;
       renderName(input, marqueeOffset(width, now));
       nameStrip_.pushSprite(&lcd_.device(), r.x + NAME_PADDING, contentTop() + top);
+      lcd_.markDirty();
     }
   }
 
@@ -553,6 +557,7 @@ class DisplayUi {
       row_.drawString(playback, (gapStart + gapEnd) / 2, middle);
     }
     row_.pushSprite(&lcd_.device(), 0, 0);
+    lcd_.markDirty();
 
     if (!h.apRunning) return;
     row_.fillScreen(rgb565::ORANGE);
@@ -564,11 +569,13 @@ class DisplayUi {
     row_.setTextDatum(lgfx::middle_left);
     row_.drawString(label, MARGIN, middle);
     row_.pushSprite(&lcd_.device(), 0, ROW_HEIGHT);
+    lcd_.markDirty();
   }
 
   // ------------------------------------------------------------------ menu
   void drawMenu() {
     auto &gfx = lcd_.device();
+    lcd_.markDirty();
     const int16_t top = contentTop();
     gfx.fillRect(contentWidth(), top, MENU_WIDTH, gfx.height() - top, rgb565::BLACK);
     static const char *const LABELS[3] = {"Control", "Status", "Inputs"};
@@ -595,6 +602,7 @@ class DisplayUi {
       case Page::Inputs: drawInputsPage(); break;
     }
     content_.pushSprite(&lcd_.device(), 0, contentTop());
+    lcd_.markDirty();
   }
 
   void drawEmptyHint(const char *line1, const char *line2) {
@@ -786,8 +794,8 @@ class DisplayUi {
     drawScrollbar();
   }
 
-  St7796Display lcd_;
-  Ft6336Touch touch_;
+  DisplayPanel lcd_;
+  DisplayTouch touch_;
   LGFX_Sprite row_{};
   LGFX_Sprite content_{};
   LGFX_Sprite nameStrip_{};
@@ -813,4 +821,4 @@ class DisplayUi {
 
 }  // namespace advatek
 
-#endif  // ADVATEK_DISPLAY_ST7796
+#endif  // ADVATEK_HAS_DISPLAY

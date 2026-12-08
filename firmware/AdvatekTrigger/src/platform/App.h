@@ -23,7 +23,7 @@
 namespace advatek {
 
 class App : public WebApiDelegate
-#if defined(ADVATEK_DISPLAY_ST7796)
+#if defined(ADVATEK_HAS_DISPLAY)
     , public DisplayInputSink
 #endif
 {
@@ -143,7 +143,7 @@ class App : public WebApiDelegate
     // task. The extra 8 KB remains well inside the internal-heap budget and
     // gives network failures enough headroom to unwind safely.
     xTaskCreatePinnedToCore(networkTaskEntry, "network", 20480, this, 1, &networkTask_, 0);
-#if defined(ADVATEK_DISPLAY_ST7796)
+#if defined(ADVATEK_HAS_DISPLAY)
     const bool displayExpanderOk = display_.begin();
     log_.add(
         displayExpanderOk ? LogLevel::Info : LogLevel::Warning,
@@ -153,8 +153,8 @@ class App : public WebApiDelegate
     log_.add(
         display_.touchReady() ? LogLevel::Info : LogLevel::Warning,
         display_.touchReady()
-            ? "Touch controller FT6336 detected"
-            : "Touch controller FT6336 did not respond; on-screen buttons disabled");
+            ? DisplayTouch::DETECTED_MESSAGE
+            : DisplayTouch::MISSING_MESSAGE);
     // Drawing takes a few milliseconds; keep it off the input-scanning loop.
     xTaskCreatePinnedToCore(displayTaskEntry, "display", 8192, this, 1, &displayTask_, 0);
 #endif
@@ -163,7 +163,7 @@ class App : public WebApiDelegate
   // On-screen buttons (display task). Momentary buttons follow the finger;
   // maintained inputs toggle a latch on every tap.
   void setTouchInput(uint8_t index, bool pressed)
-#if defined(ADVATEK_DISPLAY_ST7796)
+#if defined(ADVATEK_HAS_DISPLAY)
       override
 #endif
   {
@@ -193,7 +193,7 @@ class App : public WebApiDelegate
   // "Set intensity" inputs are shown as a 0-100 % slider. Every value is
   // handed to scanInputs(), which publishes it as the input's on action.
   void setTouchIntensity(uint8_t index, uint8_t percent)
-#if defined(ADVATEK_DISPLAY_ST7796)
+#if defined(ADVATEK_HAS_DISPLAY)
       override
 #endif
   {
@@ -202,7 +202,7 @@ class App : public WebApiDelegate
   }
 
   void tapTouchInput(uint8_t index)
-#if defined(ADVATEK_DISPLAY_ST7796)
+#if defined(ADVATEK_HAS_DISPLAY)
       override
 #endif
   {
@@ -382,7 +382,7 @@ class App : public WebApiDelegate
   }
 
  private:
-#if defined(ADVATEK_DISPLAY_ST7796)
+#if defined(ADVATEK_HAS_DISPLAY)
   // Touch is polled every 25 ms; the full model (Wi-Fi, status texts) is
   // refreshed twice per second. Drawing happens only when something changed.
   static void displayTaskEntry(void *context) {
@@ -400,6 +400,7 @@ class App : public WebApiDelegate
       for (uint8_t i = 0; i < MAX_INPUTS; ++i) active[i] = app->inputActive(i);
       app->display_.updateInputActivity(active);
       app->display_.tickMarquee();
+      app->display_.present();
       vTaskDelay(pdMS_TO_TICKS(25));
     }
   }
@@ -1021,8 +1022,8 @@ class App : public WebApiDelegate
   volatile uint8_t touchIntensity_[MAX_INPUTS]{};  // 0 = none, else percent + 1
   volatile int8_t touchPending_ = -1;
   volatile uint32_t touchPendingSince_ = 0;
-#if defined(ADVATEK_DISPLAY_ST7796)
-  DisplayUi display_{WAVESHARE_TOUCH_LCD_35_DISPLAY};
+#if defined(ADVATEK_HAS_DISPLAY)
+  DisplayUi display_{activeDisplayPins()};
   DisplayModel displayModel_{};
   TaskHandle_t displayTask_ = nullptr;
 #endif

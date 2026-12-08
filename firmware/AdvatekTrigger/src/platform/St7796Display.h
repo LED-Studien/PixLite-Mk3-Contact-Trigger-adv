@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../boards/ActiveBoard.h"
+#include "DisplayCommon.h"
 
 #if defined(ADVATEK_DISPLAY_ST7796)
 
@@ -12,19 +12,6 @@
 #include <Wire.h>
 
 namespace advatek {
-
-namespace rgb565 {
-inline constexpr uint16_t color(uint8_t r, uint8_t g, uint8_t b) {
-  return static_cast<uint16_t>(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
-}
-inline constexpr uint16_t BLACK = color(0, 0, 0);
-inline constexpr uint16_t WHITE = color(255, 255, 255);
-inline constexpr uint16_t GREY = color(160, 160, 160);
-inline constexpr uint16_t DARK_GREY = color(70, 70, 70);
-inline constexpr uint16_t PANEL = color(32, 32, 32);
-inline constexpr uint16_t ORANGE = color(241, 90, 44);  // Advatek orange
-inline constexpr uint16_t RED = color(230, 70, 60);
-}  // namespace rgb565
 
 // LovyanGFX device for the ST7796 SPI panel. Chip select is tied low on the
 // PCB; the panel reset is driven through the TCA9554 I/O expander, which
@@ -94,7 +81,8 @@ class St7796Display {
   // Returns false if the TCA9554 did not acknowledge the panel reset.
   bool begin() {
     Wire.begin(pins_.i2cSda, pins_.i2cScl, 400000);
-    const bool expanderOk = resetPanelThroughExpander();
+    const bool expanderOk =
+        resetPanelThroughTca9554(pins_.expanderAddress, pins_.expanderResetBit);
     device_.init();
     device_.setRotation(St7796Device::ROTATION);
     device_.fillScreen(rgb565::BLACK);
@@ -104,27 +92,11 @@ class St7796Display {
 
   lgfx::LGFX_Device &device() { return device_; }
 
+  // Drawing goes straight to the panel, so there is nothing to flush.
+  void markDirty() {}
+  void present() {}
+
  private:
-  bool writeExpander(uint8_t reg, uint8_t value) {
-    Wire.beginTransmission(pins_.expanderAddress);
-    Wire.write(reg);
-    Wire.write(value);
-    return Wire.endTransmission() == 0;
-  }
-
-  // TCA9554: register 1 = output port, register 3 = configuration (0 = output).
-  bool resetPanelThroughExpander() {
-    const uint8_t bit = static_cast<uint8_t>(1U << pins_.expanderResetBit);
-    bool ok = writeExpander(0x01, bit);
-    ok = writeExpander(0x03, static_cast<uint8_t>(~bit)) && ok;
-    delay(10);
-    ok = writeExpander(0x01, 0x00) && ok;
-    delay(10);
-    ok = writeExpander(0x01, bit) && ok;
-    delay(150);
-    return ok;
-  }
-
   const St7796DisplayPins &pins_;
   St7796Device device_;
 };
