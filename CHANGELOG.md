@@ -18,6 +18,14 @@ Configuration schema and board-profile versions are tracked independently.
 
 ### Changed
 
+- While the recovery or setup access point is open, the Wi-Fi station no
+  longer retries an unreachable network. The retries scanned all channels
+  every few seconds and made the access point appear only intermittently.
+  Attempts resume when the access point closes; a connected station is not
+  touched.
+- Over Ethernet the controller now sends its local name (default
+  `advatrigger`) in the DHCP request, as it already did over Wi-Fi, instead
+  of the ESP-IDF default `espressif`.
 - Display and touch drivers are selected per board behind one small
   interface (`DisplayDriver.h`); colours, touch point and the TCA9554 panel
   reset are shared (`DisplayCommon.h`).

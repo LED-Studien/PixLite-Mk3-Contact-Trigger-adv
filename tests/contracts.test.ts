@@ -361,6 +361,11 @@ describe('repository contracts', () => {
     );
     expect(network).toContain('Recovery access point did not start or advertise correctly');
     expect(network).toContain('Recovery Wi-Fi AP interface attempt %u failed');
+    // AP and station share the radio: retries of an unreachable network
+    // would make the recovery AP drop out of scan lists.
+    expect(network).toContain('pauseStationForAccessPoint();');
+    expect(network).toContain('resumeStationAfterAccessPoint();');
+    expect(network).toContain('WiFi.setAutoReconnect(false)');
     expect(network).toContain(
       'Wi-Fi recovery radio initialized idle; Ethernet remains the only operational uplink',
     );

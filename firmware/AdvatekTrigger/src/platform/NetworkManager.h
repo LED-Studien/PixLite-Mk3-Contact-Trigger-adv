@@ -101,10 +101,14 @@ class NetworkManager {
     if (wifiDisconnectPending_) {
       wifiDisconnectPending_ = false;
       lastWifiDisconnectReason_ = pendingWifiDisconnectReason_;
+      // The station is stopped on purpose while the recovery AP is open.
+      const bool pausedForAccessPoint = stationPausedForAp_;
       const bool initialDriverRetry =
           !wasOnline_ &&
           lastWifiDisconnectReason_ == WIFI_REASON_AUTH_EXPIRE;
-      if (initialDriverRetry) {
+      if (pausedForAccessPoint) {
+        // No log entry: the pause itself was already logged.
+      } else if (initialDriverRetry) {
         log_.addf(
             LogLevel::Info,
             "Wi-Fi station initial connection retry (reason %u)",
@@ -326,6 +330,10 @@ class NetworkManager {
           LogLevel::Info,
           "W5500 initialized for direct Ethernet recovery staging");
     } else {
+      // ETH does not use Network.setHostname(); without this the DHCP
+      // request carries the esp-netif default "espressif". The client only
+      // starts once the W5500 reports link, which is well after begin().
+      ETH.setHostname(config_.network.hostname);
       applyStatic(ETH, config_.network.ethernet);
       log_.addf(
           LogLevel::Info,
@@ -463,7 +471,37 @@ class NetworkManager {
     apRunning_ = true;
     apStopAt_ = lifetimeMs ? millis() + lifetimeMs : 0;
     log_.addf(LogLevel::Info, "Recovery access point %s started", apName_);
+    pauseStationForAccessPoint();
     return true;
+  }
+
+  // AP and station share one radio. While the station keeps retrying an
+  // unreachable network it scans all channels every few seconds, and the AP
+  // drops out of phones' network lists. Stop the attempts while the AP is
+  // open; stopAccessPoint() resumes them. A connected station is left alone.
+  void pauseStationForAccessPoint() {
+    if (config_.network.uplink != UplinkMode::WifiStation ||
+        !config_.network.wifiSsid[0] ||
+        WiFi.STA.status() == WL_CONNECTED) {
+      return;
+    }
+    stationPausedForAp_ = true;
+    WiFi.setAutoReconnect(false);
+    WiFi.STA.disconnect(false, false);
+    log_.add(
+        LogLevel::Warning,
+        "Wi-Fi station attempts paused while the recovery access point is open");
+  }
+
+  void resumeStationAfterAccessPoint() {
+    if (!stationPausedForAp_) return;
+    stationPausedForAp_ = false;
+    WiFi.setAutoReconnect(true);
+    log_.addf(
+        LogLevel::Info,
+        "Recovery access point closed; reconnecting to Wi-Fi \"%s\"",
+        config_.network.wifiSsid);
+    WiFi.begin(config_.network.wifiSsid, config_.network.wifiPassword);
   }
 
   struct DhcpStartContext {
@@ -613,6 +651,7 @@ class NetworkManager {
     apRunning_ = false;
     apStopAt_ = 0;
     log_.add(LogLevel::Info, "Recovery access point stopped");
+    resumeStationAfterAccessPoint();
   }
 
   void startMdns() {
@@ -650,6 +689,7 @@ class NetworkManager {
   char apName_[40]{};
   static constexpr uint32_t WIFI_FALLBACK_AP_DELAY_MS = 60000UL;
   bool wifiFallbackApOpened_ = false;
+  bool stationPausedForAp_ = false;
   bool ethernetInitialized_ = false;
   uint8_t ethernetInitAttempts_ = 0;
   char ethernetFailureReason_[96]{};
