@@ -566,6 +566,22 @@ function renderIpFields() {
   const settings = config.network[value('uplink')];
   setValue('ip-mode', settings.mode); setValue('ip-address', settings.address);
   setValue('ip-netmask', settings.netmask); setValue('ip-gateway', settings.gateway); setValue('ip-dns', settings.dns);
+  updateNetworkGroups();
+}
+
+// The static IPv4 fields belong to the selected operational uplink (never to
+// the recovery AP, which is fixed at 192.168.4.1). Show them only when Static
+// IPv4 is selected, and show the Wi-Fi credentials only for the Wi-Fi uplink.
+function updateNetworkGroups() {
+  const wifi = value('uplink') === 'wifi';
+  const isStatic = value('ip-mode') === 'static';
+  $('wifi-group').hidden = !wifi;
+  $('static-ip-group').hidden = !isStatic;
+  for (const id of ['ip-address', 'ip-netmask', 'ip-gateway', 'ip-dns']) {
+    $<HTMLInputElement>(id).disabled = !isStatic;
+  }
+  $('static-ip-title').textContent = `Static IPv4 address (${wifi ? 'Wi-Fi' : 'Ethernet'} connection)`;
+  if (isStatic) $<HTMLDetailsElement>('network-advanced').open = true;
 }
 
 // Changing uplinks restarts the controller, so validate the complete Wi-Fi
@@ -651,6 +667,7 @@ $<HTMLSelectElement>('uplink').onchange = () => {
   updateNetworkValidation();
 };
 $<HTMLInputElement>('wifi-ssid').oninput = updateNetworkValidation;
+$<HTMLSelectElement>('ip-mode').onchange = updateNetworkGroups;
 $('apply-network').onclick = async () => {
   const button = $<HTMLButtonElement>('apply-network');
   try {
